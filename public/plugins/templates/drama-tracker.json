@@ -1,0 +1,35 @@
+{
+  "id": "tpl-drama",
+  "name": "电视剧追踪内页",
+  "badgeText": "TV SERIES TRACKER",
+  "icon": "🎬",
+  "defaultTotalEpisodes": 40,
+  "defaultDotColor": "#4c6ef5",
+  "gridColumns": 10,
+  "author": "ReelLeaf Official",
+  "description": "还原实物6孔活页剧集打卡纸：支持日期区间、星级评分、播放平台、主演名字与重要剧情批注。",
+  "fields": [
+    {
+      "id": "platform",
+      "label": "PLATFORM",
+      "type": "select",
+      "placeholder": "Netflix / HBO / 腾讯视频 / 爱奇艺 / B站...",
+      "options": ["Netflix", "HBO Max", "Apple TV+", "Disney+", "Bilibili", "腾讯视频", "爱奇艺", "优酷", "本地片源"],
+      "position": "header"
+    },
+    {
+      "id": "cast",
+      "label": "主演 / CAST",
+      "type": "tags",
+      "placeholder": "输入主演名字，逗号分隔",
+      "position": "header"
+    },
+    {
+      "id": "key_plot",
+      "label": "重要剧情记录",
+      "type": "textarea",
+      "placeholder": "记录核心剧情线、伏笔回收或人物高光时刻...",
+      "position": "margin"
+    }
+  ]
+}

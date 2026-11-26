@@ -1,0 +1,35 @@
+{
+  "id": "tpl-anime",
+  "name": "追番记录内页",
+  "badgeText": "ANIME TRACKER",
+  "icon": "🌸",
+  "defaultTotalEpisodes": 12,
+  "defaultDotColor": "#e6679b",
+  "gridColumns": 10,
+  "author": "ReelLeaf Official",
+  "description": "专为季番、半年番与补番打造：自由设置总集数，记录播放平台、制作公司与番剧主要内容。",
+  "fields": [
+    {
+      "id": "platform",
+      "label": "PLATFORM",
+      "type": "select",
+      "placeholder": "Bilibili / 巴哈姆特动画疯 / Netflix...",
+      "options": ["Bilibili", "巴哈姆特动画疯", "Netflix", "Crunchyroll", "爱奇艺动漫", "蜜柑/本地收藏"],
+      "position": "header"
+    },
+    {
+      "id": "studio",
+      "label": "制作 / 放送季",
+      "type": "text",
+      "placeholder": "如：MADHOUSE · 每周五更新",
+      "position": "header"
+    },
+    {
+      "id": "summary",
+      "label": "番的主要内容 & 感悟",
+      "type": "textarea",
+      "placeholder": "记录这部番的世界观、主要内容、神回集数或追番心情...",
+      "position": "margin"
+    }
+  ]
+}

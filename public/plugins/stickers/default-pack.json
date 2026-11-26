@@ -1,0 +1,37 @@
+{
+  "id": "pack-default",
+  "name": "仿真透明便利贴与手账拼贴包",
+  "author": "ReelLeaf Official",
+  "items": [
+    { "id": "pet-vellum", "kind": "pet-note", "iconType": "quill", "label": "雾透硫酸纸 · 随笔钢笔贴", "content": "在这里记录写不下的随笔感悟…", "color": "rgba(255, 253, 246, 0.80)" },
+    { "id": "pet-blue", "kind": "pet-note", "iconType": "film", "label": "冰透晴空蓝 · 剧情场记贴", "content": "今日追剧核心剧情记录：", "color": "rgba(212, 236, 255, 0.76)" },
+    { "id": "pet-pink", "kind": "pet-note", "iconType": "heart", "label": "透感樱花粉 · 心动高甜贴", "content": "高甜名场面 & 台词摘录 ♡", "color": "rgba(255, 222, 236, 0.76)" },
+    { "id": "pet-amber", "kind": "pet-note", "iconType": "key", "label": "茶珀复古黄 · 伏笔线索贴", "content": "人物伏笔与细节回收梳理：", "color": "rgba(250, 233, 198, 0.78)" },
+    { "id": "pet-mint", "kind": "pet-note", "iconType": "leaf", "label": "薄荷雾绿 · 灵感叶片贴", "content": "二刷细节与分镜感悟：", "color": "rgba(214, 245, 222, 0.76)" },
+
+    { "id": "ws-plaid-blue", "kind": "washi", "label": "蓝白格纹和纸胶带", "content": "plaid-blue", "color": "#748ffc" },
+    { "id": "ws-sakura-dot", "kind": "washi", "label": "樱花波点胶带", "content": "dots-pink", "color": "#f783ac" },
+    { "id": "ws-caramel-stripe", "kind": "washi", "label": "焦糖斜纹胶带", "content": "stripe-caramel", "color": "#c08552" },
+    { "id": "ws-matcha-grid", "kind": "washi", "label": "抹茶方格胶带", "content": "grid-matcha", "color": "#74b816" },
+    { "id": "ws-vintage-kraft", "kind": "washi", "label": "手撕牛皮纸胶带", "content": "kraft", "color": "#b08968" },
+
+    { "id": "sp-masterpiece", "kind": "stamp", "label": "印章·年度神作", "content": "年度神作", "color": "#c92a2a" },
+    { "id": "sp-sweet", "kind": "stamp", "label": "印章·高甜预警", "content": "高甜预警", "color": "#d6336c" },
+    { "id": "sp-done", "kind": "stamp", "label": "印章·完结撒花", "content": "完结撒花", "color": "#2b8a3e" },
+    { "id": "sp-rewatch", "kind": "stamp", "label": "印章·值得N刷", "content": "值得N刷", "color": "#3b5bdb" },
+    { "id": "sp-tear", "kind": "stamp", "label": "印章·纸巾预警", "content": "纸巾预警", "color": "#5f3dc4" },
+
+    { "id": "st-popcorn", "kind": "emoji", "label": "爆米花", "content": "🍿" },
+    { "id": "st-clapper", "kind": "emoji", "label": "场记板", "content": "🎬" },
+    { "id": "st-tv", "kind": "emoji", "label": "复古电视", "content": "📺" },
+    { "id": "st-sakura", "kind": "emoji", "label": "樱花", "content": "🌸" },
+    { "id": "st-sparkle", "kind": "emoji", "label": "闪耀", "content": "✨" },
+    { "id": "st-heart", "kind": "emoji", "label": "心动", "content": "💗" },
+    { "id": "st-cry", "kind": "emoji", "label": "泪目", "content": "😭" },
+    { "id": "st-sweet", "kind": "emoji", "label": "磕到了", "content": "🥰" },
+    { "id": "st-fire", "kind": "emoji", "label": "燃爆", "content": "🔥" },
+    { "id": "st-coffee", "kind": "emoji", "label": "热可可", "content": "☕" },
+    { "id": "st-headphone", "kind": "emoji", "label": "OST神曲", "content": "🎧" },
+    { "id": "st-film", "kind": "emoji", "label": "胶片", "content": "🎞️" }
+  ]
+}

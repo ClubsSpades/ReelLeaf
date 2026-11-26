@@ -1,0 +1,16 @@
+{
+  "name": "ReelLeaf · 影叶活页追番观影手账本",
+  "short_name": "ReelLeaf",
+  "description": "私人化拟物6孔活页追番、电视剧打卡、截图拼贴与日历联动手账",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#e6dfd3",
+  "theme_color": "#382219",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23382219'/><rect x='18' y='12' width='66' height='76' rx='6' fill='%23fbf8f1'/><circle cx='24' cy='26' r='3.5' fill='%239ca3af'/><circle cx='24' cy='38' r='3.5' fill='%239ca3af'/><circle cx='24' cy='50' r='3.5' fill='%239ca3af'/><circle cx='24' cy='62' r='3.5' fill='%239ca3af'/><circle cx='24' cy='74' r='3.5' fill='%239ca3af'/><circle cx='56' cy='46' r='14' fill='%234c6ef5' fill-opacity='0.72'/></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

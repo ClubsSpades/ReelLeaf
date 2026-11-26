@@ -1,0 +1,14 @@
+{
+  "name": "reelleaf",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "ReelLeaf · 拟真6孔活页追番与观影手账本（零第三方依赖、支持私有化部署、剧照拼贴、月历联动与开源JSON自定义模板）",
+  "type": "module",
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "scripts": {
+    "start": "node --no-warnings server/index.ts",
+    "dev": "node --no-warnings --watch server/index.ts"
+  }
+}

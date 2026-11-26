@@ -1,0 +1,10 @@
+{
+  "templates": [
+    "/plugins/templates/drama-tracker.json",
+    "/plugins/templates/anime-tracker.json",
+    "/plugins/templates/movie-ticket.json"
+  ],
+  "stickerPacks": [
+    "/plugins/stickers/default-pack.json"
+  ]
+}

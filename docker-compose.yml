@@ -1,0 +1,14 @@
+services:
+  reelleaf:
+    build: .
+    container_name: reelleaf
+    restart: unless-stopped
+    ports:
+      - "3456:3456"
+    environment:
+      - PORT=3456
+      - HOST=0.0.0.0
+      # 部署到公网 VPS 时取消下一行注释并填写你的私人密码：
+      # - REELLEAF_PASSWORD=your_private_passcode
+    volumes:
+      - ./data:/app/data

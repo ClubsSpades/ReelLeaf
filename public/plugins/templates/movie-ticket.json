@@ -1,0 +1,35 @@
+{
+  "id": "tpl-movie",
+  "name": "剧场版 / 电影记录页",
+  "badgeText": "MOVIE & OVA LOG",
+  "icon": "🎟️",
+  "defaultTotalEpisodes": 1,
+  "defaultDotColor": "#d97706",
+  "gridColumns": 5,
+  "author": "Community Example",
+  "description": "开源扩展模板示例：适用于剧场版动画、电影或迷你剧集。",
+  "fields": [
+    {
+      "id": "platform",
+      "label": "观影方式 / 影院",
+      "type": "select",
+      "placeholder": "IMAX影院 / Netflix / 流媒体...",
+      "options": ["电影院 IMAX", "杜比影院", "Netflix", "Bilibili", "Apple TV", "家庭投影"],
+      "position": "header"
+    },
+    {
+      "id": "director",
+      "label": "导演 / 主创",
+      "type": "tags",
+      "placeholder": "导演或主要声优/演员...",
+      "position": "header"
+    },
+    {
+      "id": "review",
+      "label": "观影长评 & 台词摘录",
+      "type": "textarea",
+      "placeholder": "写下观影后的余韵与喜欢的台词...",
+      "position": "margin"
+    }
+  ]
+}
