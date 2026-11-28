@@ -10,7 +10,7 @@
 - [一、核心设计亮点](#一核心设计亮点)
 - [二、完整功能与操作指南](#二完整功能与操作指南)
 - [三、本地运行指南（零环境污染）](#三本地运行指南零环境污染)
-- [四、远端 VPS 私有化部署指南](#四远端-vps-私有化部署指南)
+- [四、内网服务器与远端 VPS 私有化部署指南](#四内网服务器与远端-vps-私有化部署指南)
 - [五、手机 / 平板安装为桌面 App（PWA）](#五手机--平板安装为桌面-apppwa)
 - [六、数据备份与迁移](#六数据备份与迁移)
 - [七、开源自定义扩展规范（模板与贴纸包）](#七开源自定义扩展规范模板与贴纸包)
@@ -110,7 +110,7 @@
 ### 2. 启动命令
 ```bash
 git clone https://github.com/ClubsSpades/ReelLeaf.git
-cd reelleaf
+cd ReelLeaf
 npm start
 # 或直接执行：
 # node --no-warnings server/index.ts
@@ -121,27 +121,102 @@ npm start
 | 环境变量 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `PORT` | `3456` | 服务监听端口 |
-| `HOST` | `127.0.0.1` | 监听地址（本地自用保持 `127.0.0.1`；部署到 VPS 或局域网访问设为 `0.0.0.0`） |
+| `HOST` | `127.0.0.1` | 监听地址（本地单机自用保持 `127.0.0.1`；内网服务器 IP 直连或 VPS 部署设为 `0.0.0.0`） |
 | `REELLEAF_PASSWORD` | 空（可在网页工坊内设密码） | 若设置此环境变量，将强制启用该密码作为私人手账解锁口令 |
 
 ---
 
-## 四、远端 VPS 私有化部署指南
+## 四、内网服务器与远端 VPS 私有化部署指南
 
-当你准备将手账放到自己的远端 VPS 服务器、实现手机/平板/电脑随时随地私人访问时，推荐以下两种方式：
+无论是放在家里的**个人内网 Linux 服务器 / NAS 虚拟机（通过内网 `IP:3456` 直连，无需购买域名）**，还是部署在**公网云 VPS** 上，部署后所有手账数据库（`data/reelleaf.sqlite`）与高清剧照（`data/uploads/`）都 100% 保存在你自己的服务器硬盘中，同一网络下的电脑、手机、iPad 打开浏览器即可多端实时同步。
 
-### 方式 A：Docker Compose 一键部署（最推荐，干净隔离）
+### 方式 A：SSH 免密直传 + Node 24 `systemd` 原生部署（零容器开销，内存仅约 45MB，推荐个人内网服务器）
 
-项目根目录已内置 `Dockerfile` 与 `docker-compose.yml`。
+得益于项目**零第三方 npm 依赖**的架构，无需在服务器上执行 `npm install` 或拉取庞大的容器镜像，只要有 Node.js（`>= 22.6`，推荐 `v24`）即可秒级跑通：
 
-1. **在 VPS 上拉取仓库代码**（或从本地上传项目文件夹）：
+1. **检查或安装服务器 Node.js 24 环境**：
+   登录服务器确认 Node 版本与可执行文件路径：
+   ```bash
+   node -v && which node
+   # 记下输出的绝对路径，例如 /usr/bin/node 或 /usr/local/nodejs/bin/node
+   ```
+   *(若 Debian / Ubuntu 服务器尚未安装 Node 24，可执行以下命令一键安装：)*
+   ```bash
+   curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+   sudo apt-get install -y nodejs
+   ```
+
+2. **将代码同步至服务器 `/opt/reelleaf`（二选一）**：
+   - **做法 1（推荐：本机已配好 SSH 免密登录时，一行命令纯净直传）**：
+     无需服务器配置 GitHub 访问环境，也不会把本地的 `.git` 历史或测试 `data/` 目录传上去。直接在**本机项目根目录**执行：
+     ```bash
+     git archive --format=tar HEAD | ssh root@<你的服务器IP> "mkdir -p /opt/reelleaf && tar -xf - -C /opt/reelleaf"
+     ```
+   - **做法 2（直接在服务器上 Git 克隆）**：
+     ```bash
+     git clone https://github.com/ClubsSpades/ReelLeaf.git /opt/reelleaf
+     ```
+
+3. **配置 `systemd` 后台常驻与开机自启服务**：
+   在服务器上创建 `/etc/systemd/system/reelleaf.service`（若第 1 步 `which node` 输出路径不是 `/usr/bin/node`，请对应修改 `ExecStart`）：
+   ```ini
+   [Unit]
+   Description=ReelLeaf Private Loose-Leaf Journal
+   After=network.target
+
+   [Service]
+   Type=simple
+   WorkingDirectory=/opt/reelleaf
+   Environment=NODE_ENV=production
+   Environment=HOST=0.0.0.0
+   Environment=PORT=3456
+   # 可选：取消下一行注释以强制锁定访问密码；也可留空，随时在网页「工坊 -> 隐私密码锁」中设置
+   # Environment=REELLEAF_PASSWORD=换成你的高强度私人密码
+   ExecStart=/usr/bin/node --no-warnings server/index.ts
+   Restart=always
+   RestartSec=3
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+   > **提示**：内网 `IP:3456` 直连访问时需保持 `HOST=0.0.0.0`（若服务器开启了 `ufw` / 安全组防火墙，请对内网网段放行 `3456/tcp` 端口）；若配合本机 Nginx / Caddy 反向代理使用，可将 `HOST` 设为 `127.0.0.1`。
+
+4. **启动服务并多端直接访问**：
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now reelleaf
+   sudo systemctl status reelleaf
+   ```
+   看到状态为 `active (running)` 后，处于同一内网（或 Tailscale / WireGuard 异地组网）下的**电脑、手机、平板**直接在浏览器打开：
+   - **`http://<你的服务器IP>:3456`**（例如 `http://10.x.x.x:3456` 或 `http://192.168.x.x:3456`）
+
+5. **日常运维与平滑更新命令**：
+   ```bash
+   # 查看实时运行日志
+   sudo journalctl -u reelleaf -f
+
+   # 重启 / 停止服务
+   sudo systemctl restart reelleaf
+   sudo systemctl stop reelleaf
+
+   # 后续本机修改代码后一键同步升级（自动保留服务器 /opt/reelleaf/data 中的全部手账数据与图片）：
+   git archive --format=tar HEAD | ssh root@<你的服务器IP> "tar -xf - -C /opt/reelleaf && systemctl restart reelleaf"
+   ```
+
+---
+
+### 方式 B：Docker Compose 一键隔离部署
+
+项目根目录已内置 `Dockerfile` 与 `docker-compose.yml`，适合习惯使用 Docker 管理服务的用户。
+
+1. **在服务器上准备代码目录**：
    ```bash
    git clone https://github.com/ClubsSpades/ReelLeaf.git /opt/reelleaf
    cd /opt/reelleaf
    ```
 
-2. **设置私人访问密码**：
-   编辑 `docker-compose.yml`，取消 `REELLEAF_PASSWORD` 注释并填入你的专属密码（为了安全，若使用 Nginx/Caddy 反代，也可把端口改为 `"127.0.0.1:3456:3456"` 仅限反代访问）：
+2. **按需配置端口与密码**：
+   编辑 `docker-compose.yml`（内网直连保持 `"3456:3456"` 即可通过 `http://<你的服务器IP>:3456` 访问；若仅走本机反代可改为 `"127.0.0.1:3456:3456"`）：
    ```yaml
    services:
      reelleaf:
@@ -153,7 +228,7 @@ npm start
        environment:
          - PORT=3456
          - HOST=0.0.0.0
-         - REELLEAF_PASSWORD=换成你的高强度私人密码
+         # - REELLEAF_PASSWORD=换成你的高强度私人密码
        volumes:
          - ./data:/app/data
    ```
@@ -162,45 +237,13 @@ npm start
    ```bash
    docker compose up -d --build
    ```
-   此时数据库与所有上传的剧照都会持久化保存在宿主机的 `/opt/reelleaf/data` 文件夹中，重启或升级容器均不会丢失数据。
+   此时数据库与所有上传的剧照都会持久化保存在宿主机的 `/opt/reelleaf/data` 文件夹中，重启或重建容器均不会丢失数据。
 
 ---
 
-### 方式 B：VPS 直接使用 Node 24 + systemd 裸机部署（极低内存占用，约 45MB）
+### 可选进阶：配置 HTTPS 域名反向代理（公网 VPS 推荐搭配 Caddy 或 Nginx）
 
-如果 VPS 内存较小不想装 Docker，只要安装 Node.js 24 即可直接运行：
-
-1. 创建 `/etc/systemd/system/reelleaf.service`：
-   ```ini
-   [Unit]
-   Description=ReelLeaf Private Loose-Leaf Journal
-   After=network.target
-
-   [Service]
-   Type=simple
-   WorkingDirectory=/opt/reelleaf
-   Environment=NODE_ENV=production
-   Environment=HOST=127.0.0.1
-   Environment=PORT=3456
-   Environment=REELLEAF_PASSWORD=换成你的高强度私人密码
-   ExecStart=/usr/bin/node --no-warnings server/index.ts
-   Restart=always
-   RestartSec=3
-
-   [Install]
-   WantedBy=multi-user.target
-   ```
-2. 启动并设为开机自启：
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now reelleaf
-   ```
-
----
-
-### 配置 HTTPS 域名反向代理（推荐搭配 Caddy 或 Nginx）
-
-配置域名与 HTTPS 后，访问更安全，且剪贴板粘贴图片与手机 PWA 桌面安装体验最佳。
+若部署在公网 VPS 并拥有个人域名，配置 HTTPS 反向代理后即可隐藏端口号安全访问：
 
 - **使用 Caddy（自动申请并续期免费 SSL 证书，仅需 3 行配置）**：
   在 `/etc/caddy/Caddyfile` 中添加：
