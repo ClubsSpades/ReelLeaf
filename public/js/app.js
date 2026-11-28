@@ -1,10 +1,15 @@
 import {
   HOLE_COLORS,
+  DIVIDER_THEMES,
   uid,
   todayISO,
   escapeHtml,
+  stripHtmlTags,
+  sanitizeRichHandHtml,
   normalizeExternalUrl,
   parseFieldLinkInfo,
+  getBinderSections,
+  getSectionForPageIndex,
   api,
   store,
 } from './core.js';
@@ -12,6 +17,7 @@ import {
   RING_Y_POSITIONS,
   PET_NOTE_THEMES,
   BOOKMARK_SHAPES,
+  CRAFT_PRESETS,
   resolveBookmarkShapeId,
   renderBookmarkCharmSvg,
   renderAddPagePaperclipSvg,
@@ -26,13 +32,16 @@ const appEl = document.getElementById('app');
 const shiftAnchorByEntry = {};
 
 // Unified 60fps Physics-Driven 3D Ring-Arc Turn Engine
-let turnAnimState = null; // { dir: 'next'|'prev', fromIdx: number, toIdx: number, progress: 0..1, interactive: boolean }
+let turnAnimState = null;
 let rafId = null;
+let suppressNextClickUntil = 0;
 
 const ICONS = {
   book: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
   petNote: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M15 3v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>`,
+  craftBox: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>`,
   sticker: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l1.9 5.8h6.1l-4.9 3.6 1.9 5.8-5-3.6-5 3.6 1.9-5.8-4.9-3.6h6.1L12 3z"/></svg>`,
+  pageOrder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="4.5" cy="18" r="1.5"/></svg>`,
   calendar: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`,
   addPage: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>`,
   editPage: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
@@ -44,28 +53,28 @@ const ICONS = {
 
 const TOUR_STEPS = [
   {
-    title: '① 纯粹日常书写与打卡',
-    desc: '平时无需开启任何编辑开关，就像真本子一样：直接点击横线填空写字、点星星评分、点集数格子盖半透明圆点贴（按住 Shift 点格子可一次连选多集），所有内容自动保存。',
+    title: '① 滚轮与书口顺滑翻页 · 零蓝框误选',
+    desc: '现在支持鼠标滚轮上下滚动翻页、按住书角或外侧书口拖拽翻页、以及双指横滑翻页；滑动翻页时绝不会出现廉价网页蓝色全选框。',
     needEdit: false,
   },
   {
-    title: '② 写不下时贴「半透明便利贴」',
-    desc: '遇到长剧评或感悟，点左侧栏「透明贴」即可贴在书页任意位置；点便利贴上的「收起」或右下折角，会变成一枚不挡字的小书签贴，单击随时重新展开。按 Ctrl/Cmd+V 还能直接把视频截图贴成拍立得！',
+    title: '② 编辑框选文字：手账荧光笔与墨水浮签',
+    desc: '在剧情笔记、随手批注或便利贴里用鼠标框选任意文字，会自动浮现胡桃木墨水笔刷工具条，可涂斑马暖杏/樱粉/豆绿荧光笔、画红笔波浪线或一键摘录成便利贴！',
     needEdit: false,
   },
   {
-    title: '③ 开启「编辑页」设定新剧总集数与版式',
-    desc: '当你想往本子里新加一部番剧/电视剧、修改它的总集数（如设为16集/40集）、增删专属字段、换纸纹或加新页时，点亮左侧「编辑页」开关即可看到所有设定项与用法提示；设完关掉即恢复纯净纸面！',
-    needEdit: true,
-  },
-  {
-    title: '④ 硫酸纸书签贴与自然卷页',
-    desc: '右侧夹着枫叶、樱花、四叶草、星月等淡彩硫酸纸书签贴，点击可快速跳章；鼠标移到书角或按住书页左右滑动（支持触控板双指横滑）即可沿 6 孔金属环自然翻页。',
+    title: '③ 区域分隔卡 & 按区域末尾精准加页',
+    desc: '美剧、动漫、月历画报等各区域第一页前均设有厚卡纸「分隔卡」，右侧彩签书签统一贴在分隔卡上；点左侧「加页/分区」可选择直接加在「美剧」或「动漫」区域的最后一页之后！',
     needEdit: false,
   },
   {
-    title: '⑤ 月历自动联动 & 模板工坊',
-    desc: '你在格子里打的每一次卡都会按日期自动同步到「月历页」；在「工坊」中还可更换皮套材质、自定义开源模板 JSON 或开启私人访问密码锁。',
+    title: '④ 上下分栏独立剧照底纹 & 悬停赏原图',
+    desc: '每部作品右上角点「🖼️」可单独更换该栏专属背景（如上半《芙莉莲》与下半《迷宫饭》完全独立互不影响），内置硫酸纸柔雾护眼层保证字迹清晰，悬停「👁️ 赏图」可随时看无遮挡原图！',
+    needEdit: false,
+  },
+  {
+    title: '⑤ 左侧「机关盒」：4 款可交互纸艺小机关',
+    desc: '点击左侧「机关盒」可往书页贴入：①可抽拉透卡的「硫酸纸剧照插袋」、②沿胶带折痕 3D 掀开的「翻翻卡」、③逐层翻看的「瀑布拉拉卡」、④带锯齿副券的「观影票根腰封夹」！',
     needEdit: false,
   },
 ];
@@ -78,7 +87,7 @@ function renderTourCardHtml(ui) {
   return `
     <aside class="tour-floating-card">
       <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="tour-step-badge">新手导览 ${idx + 1} / ${TOUR_STEPS.length}</span>
+        <span class="tour-step-badge">新特性导览 ${idx + 1} / ${TOUR_STEPS.length}</span>
         <button class="mini-icon-btn" data-action="tour-close">结束导览 ✕</button>
       </div>
       <div style="font-size:14px; font-weight:700; color:#2b1e16; margin:4px 0;">${escapeHtml(step.title)}</div>
@@ -86,14 +95,63 @@ function renderTourCardHtml(ui) {
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <button class="desk-btn" style="padding:4px 10px; font-size:11.5px;" data-action="tour-step" data-delta="-1" ${idx <= 0 ? 'disabled' : ''}>上一步</button>
         <button class="desk-btn primary" style="padding:4px 12px; font-size:11.5px;" data-action="${idx + 1 < TOUR_STEPS.length ? 'tour-step' : 'tour-close'}" data-delta="1">
-          ${idx + 1 < TOUR_STEPS.length ? '下一步 →' : '开始使用手账 ✓'}
+          ${idx + 1 < TOUR_STEPS.length ? '下一步 →' : '开始体验 ✓'}
         </button>
       </div>
     </aside>
   `;
 }
 
-// Surgical single-sticker DOM patch: updates ONLY one sticker node so NO other sticky note ever flickers!
+// Align spread index smartly: clicking a Divider Card bookmark ALWAYS places the Divider Card on the LEFT
+// and the 1st page of that section on the RIGHT!
+function alignSpreadIndexForTarget(targetIdx) {
+  const pages = store.state?.pages || [];
+  if (!pages.length) return 0;
+  const clamped = Math.max(0, Math.min(pages.length - 1, targetIdx));
+  if (store.ui.singleMode) return clamped;
+
+  if (pages[clamped]?.pageType === 'divider') {
+    return clamped;
+  }
+  if (clamped > 0 && pages[clamped - 1]?.pageType === 'divider') {
+    return clamped - 1;
+  }
+  const sec = getSectionForPageIndex(store.state, clamped);
+  if (sec && sec.dividerIndex >= 0) {
+    // Divider is at sec.dividerIndex, 1st page is sec.dividerIndex + 1 (right side of divider spread).
+    // Subsequent pages pair as (div+2, div+3), (div+4, div+5)...
+    const rel = clamped - (sec.dividerIndex + 2);
+    if (rel >= 0) {
+      return rel % 2 === 1 ? clamped - 1 : clamped;
+    }
+  }
+  return clamped % 2 === 1 ? clamped - 1 : clamped;
+}
+
+// Compute smart next/prev step so section dividers always land cleanly on the left side when encountered!
+function computeAdjacentSpreadIndex(currIdx, dir) {
+  const pages = store.state?.pages || [];
+  const maxIdx = Math.max(0, pages.length - 1);
+  if (store.ui.singleMode) {
+    return Math.max(0, Math.min(maxIdx, currIdx + (dir === 'next' ? 1 : -1)));
+  }
+  if (dir === 'next') {
+    if (currIdx + 1 < pages.length && pages[currIdx + 1]?.pageType === 'divider') {
+      // If right page currently happens to be a divider, step 1 so divider becomes left + its 1st page becomes right!
+      return Math.min(maxIdx, currIdx + 1);
+    }
+    return Math.min(maxIdx, currIdx + 2);
+  } else {
+    if (currIdx <= 0) return 0;
+    const cand = Math.max(0, currIdx - 2);
+    if (pages[currIdx - 1]?.pageType === 'divider' && cand < currIdx - 1) {
+      return currIdx - 1;
+    }
+    return cand;
+  }
+}
+
+// Surgical single-sticker DOM patch: updates ONLY one sticker/craft node so NO other element ever flickers!
 function patchSingleStickerDOM(pageId, stickerId) {
   const page = store.state?.pages.find((p) => p.id === pageId);
   const layer = appEl.querySelector(`.collage-layer[data-collage-page="${pageId}"]`);
@@ -138,6 +196,7 @@ async function bootstrap() {
     const data = await api.getState();
     store.state = data;
     store.subscribe(renderApp);
+    initStationerySelectionPopover();
     renderApp();
   } catch (err) {
     if (err.message === 'LOCKED') {
@@ -210,7 +269,7 @@ function animateTurnToCompletion(commitToTarget = true) {
   const startP = turnAnimState.progress;
   const endP = commitToTarget ? 1 : 0;
   const distance = Math.abs(endP - startP);
-  const duration = Math.max(180, Math.round(distance * 640));
+  const duration = Math.max(170, Math.round(distance * 580));
   const t0 = performance.now();
 
   const tick = (now) => {
@@ -243,6 +302,7 @@ function turnToIndexWithFlip(targetIdx, explicitDir = null) {
   const curr = store.ui.leftIndex;
   if (clamped === curr) return;
 
+  hideSelectionPopover();
   if (rafId) {
     cancelAnimationFrame(rafId);
     rafId = null;
@@ -256,25 +316,37 @@ function turnToIndexWithFlip(targetIdx, explicitDir = null) {
   animateTurnToCompletion(true);
 }
 
-function quickAppendPages(count = 2) {
-  const num = Math.max(1, Math.min(50, count));
-  const visible = getVisiblePages();
-  const refPage = visible[visible.length - 1] || store.state.pages[store.state.pages.length - 1];
-  const tplId = refPage?.entries?.[0]?.templateId || 'tpl-anime';
-  const tpl = store.state.templates.find((t) => t.id === tplId) || store.state.templates[0];
+// Append page(s) to the end of a specific section (right after that section's last page, BEFORE the next divider!)
+function insertPagesIntoSection(sectionId = null, count = 1) {
+  const num = Math.max(1, Math.min(30, count));
+  const sections = getBinderSections(store.state);
+  const currSec =
+    (sectionId ? sections.find((s) => s.id === sectionId) : null) ||
+    getSectionForPageIndex(store.state, store.ui.leftIndex) ||
+    sections[sections.length - 1];
 
-  let firstNewIdx = 0;
+  const refPage =
+    currSec?.contentPages?.[currSec.contentPages.length - 1] ||
+    store.state.pages.find((p) => p.pageType === 'tracker');
+
+  let tplId = refPage?.entries?.[0]?.templateId;
+  if (!tplId) {
+    tplId = currSec?.name?.includes('漫') ? 'tpl-anime' : 'tpl-drama';
+  }
+  const tpl = store.state.templates.find((t) => t.id === tplId) || store.state.templates[0];
+  const insertAt = currSec ? currSec.insertAfterIndex : store.state.pages.length;
+
   store.mutate((s) => {
-    firstNewIdx = s.pages.length;
+    const newPages = [];
     for (let i = 0; i < num; i++) {
-      const pageNum = s.pages.length + 1;
+      const secPageNum = (currSec?.contentPages?.length || 0) + i + 1;
       const pageType = refPage?.pageType === 'scrapbook' ? 'scrapbook' : 'tracker';
-      s.pages.push({
+      newPages.push({
         id: uid('page'),
-        title: `活页 P.${String(pageNum).padStart(2, '0')}`,
+        title: `${currSec?.name || '活页'} · 续页 ${secPageNum}`,
         pageType,
         pageSize: 'full',
-        paperStyle: refPage?.paperStyle || 'cream-plain',
+        paperStyle: refPage?.paperStyle || (currSec?.name?.includes('漫') ? 'cream-dot' : 'cream-plain'),
         holeReinforcements: {},
         entries:
           pageType === 'tracker'
@@ -301,20 +373,25 @@ function quickAppendPages(count = 2) {
         stickers: [],
       });
     }
+    s.pages.splice(insertAt, 0, ...newPages);
   });
 
-  const aligned = store.ui.singleMode ? firstNewIdx : firstNewIdx % 2 === 1 ? firstNewIdx - 1 : firstNewIdx;
-  turnToIndexWithFlip(aligned, 'next');
+  turnToIndexWithFlip(alignSpreadIndexForTarget(insertAt), 'next');
 }
 
 function buildEmptyRightBackingHtml() {
+  const currSec = getSectionForPageIndex(store.state, store.ui.leftIndex);
+  const secLabel = currSec?.name ? `「${escapeHtml(currSec.name)}」区` : '手账本';
   return `
     <div class="page-slot right-slot">
       <div class="backing-sheet"></div>
       <article class="loose-page paper-cream-dot" style="align-items:center; justify-content:center; text-align:center; color:#7c6c5e;">
-        <div style="max-width:210px;">
-          <div style="font-size:13px; font-weight:600; margin-bottom:6px;">活页本末页留白</div>
-          <button class="desk-btn primary" data-action="quick-add-one-page">＋ 续加新活页纸</button>
+        <div style="max-width:220px;">
+          <div style="font-size:13px; font-weight:600; margin-bottom:8px;">活页本末页留白</div>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            <button class="desk-btn primary" style="justify-content:center;" data-action="quick-add-one-page">＋ 在${secLabel}末尾加新页</button>
+            <button class="desk-btn" style="justify-content:center;" data-action="open-new-page" data-mode="divider">🗂️ 新增区域分隔卡</button>
+          </div>
         </div>
       </article>
     </div>
@@ -328,10 +405,11 @@ function renderApp() {
   const pages = state.pages || [];
   if (ui.leftIndex >= pages.length) ui.leftIndex = Math.max(0, pages.length - 1);
 
-  const step = ui.singleMode ? 1 : 2;
   const ringClass = `ring-${state.settings.ringColor || 'silver'}`;
   const coverClass = `cover-${state.settings.coverTheme || 'espresso-leather'}`;
   const handClass = `hand-${state.settings.handFont || 'wenkai'}`;
+  const isNarrowBook = state.settings.pageWidth === 'narrow';
+  const bookWidthClass = isNarrowBook ? 'book-narrow' : 'book-wide';
 
   const ringColors = {
     silver: { s1: '#6c6963', s2: '#ffffff', s3: '#b8b4ae', s4: '#4e4b47' },
@@ -446,26 +524,37 @@ function renderApp() {
   }
 
   const displayIdx = turnAnimState ? turnAnimState.toIdx : ui.leftIndex;
+  const activeSec = getSectionForPageIndex(state, displayIdx);
+
   const tabsHtml = pages
     .map((p, idx) => {
       if (!p.tabLabel) return '';
-      const isActive = ui.singleMode
+      const isDivider = p.pageType === 'divider';
+      const isActive = isDivider
+        ? activeSec?.id === p.id
+        : ui.singleMode
         ? idx === displayIdx
         : idx === displayIdx || idx === displayIdx + 1;
       const shapeId = resolveBookmarkShapeId(p);
+      const hoverHint = isDivider
+        ? `分隔卡：${p.tabLabel}区 · ${p.title}`
+        : `${p.tabLabel} · ${p.title}`;
       return `
         <div
-          class="bookmark-charm-tab ${isActive ? 'active' : ''}"
+          class="bookmark-charm-tab ${isActive ? 'active' : ''} ${isDivider ? 'is-divider-tab' : ''}"
           data-action="jump-index"
           data-index="${idx}"
-          title="翻到：${escapeHtml(p.title)}"
+          title="翻到：${escapeHtml(hoverHint)}"
         >
-          ${renderBookmarkCharmSvg(shapeId, p.tabLabel, String(idx))}
-          <span class="charm-hover-tag">${escapeHtml(p.tabLabel)} · ${escapeHtml(p.title)}</span>
+          ${renderBookmarkCharmSvg(shapeId, p.tabLabel, String(idx), isDivider)}
+          <span class="charm-hover-tag">${escapeHtml(hoverHint)}</span>
         </div>
       `;
     })
     .join('');
+
+  const canNext = ui.singleMode ? displayIdx + 1 < pages.length : displayIdx + 1 < pages.length;
+  const nextTarget = computeAdjacentSpreadIndex(displayIdx, 'next');
 
   appEl.innerHTML = `
     <div class="app-workspace ${handClass}">
@@ -481,9 +570,24 @@ function renderApp() {
             <span>透明贴</span>
           </button>
 
+          <button class="dock-item ${ui.activeDrawer === 'crafts' ? 'active' : ''}" data-action="toggle-drawer" data-drawer="crafts" title="手账互动小机关盒（硫酸纸插袋 / 3D翻翻卡 / 瀑布卡 / 票根夹）">
+            ${ICONS.craftBox}
+            <span>机关盒</span>
+          </button>
+
           <button class="dock-item ${ui.activeDrawer === 'stickers' ? 'active' : ''}" data-action="toggle-drawer" data-drawer="stickers" title="贴纸与胶带盒">
             ${ICONS.sticker}
             <span>贴纸盒</span>
+          </button>
+
+          <button class="dock-item ${ui.activeDrawer === 'pages' ? 'active' : ''}" data-action="toggle-drawer" data-drawer="pages" title="展开全书目录与隔档板，拖动编排每一页顺序或单独删页">
+            ${ICONS.pageOrder}
+            <span>页序</span>
+          </button>
+
+          <button class="dock-item" data-action="open-new-page" data-mode="page" title="按区域末尾加新页 / 插入区域分隔卡">
+            ${ICONS.addPage}
+            <span>加页/分区</span>
           </button>
 
           <button class="dock-item" data-action="open-quick-moment" title="区间打卡并贴剧照/便利贴">
@@ -498,7 +602,7 @@ function renderApp() {
 
           <div class="dock-divider"></div>
 
-          <button class="dock-item ${ui.editMode ? 'edit-active' : ''}" data-action="toggle-edit-mode" title="开启/关闭内页编辑与用法说明（新加番剧、改总集数、加字段、续纸）">
+          <button class="dock-item ${ui.editMode ? 'edit-active' : ''}" data-action="toggle-edit-mode" title="开启/关闭内页编辑态（单栏背景、改集数、增删字段）">
             ${ICONS.editPage}
             <span>${ui.editMode ? '完成' : '编辑页'}</span>
           </button>
@@ -510,7 +614,7 @@ function renderApp() {
         </div>
 
         <div class="dock-bottom">
-          <button class="dock-item ${ui.tourStep !== null ? 'active' : ''}" data-action="tour-start" title="点击查看 5 步快速上手导览（不会自动弹窗打扰）">
+          <button class="dock-item ${ui.tourStep !== null ? 'active' : ''}" data-action="tour-start" title="查看新特性 5 步快速导览">
             ${ICONS.guide}
             <span>导览</span>
           </button>
@@ -525,50 +629,42 @@ function renderApp() {
       ${renderStationeryTrayHtml()}
 
       <main class="binder-stage">
-        <div class="binder-wrapper">
+        <div class="binder-wrapper ${bookWidthClass} ${ui.singleMode ? 'is-single-wrap' : ''}">
           <div class="binder-cover ${coverClass}">
             <div class="binder-stitching">
               <div class="binder-spread ${ui.singleMode ? 'single-mode' : ''}">
                 ${spreadInnerHtml}
                 ${turningOverlayHtml}
+
+                <nav class="index-tabs-rail" aria-label="纸边融合侧边索引签">
+                  ${tabsHtml}
+                  <div class="bookmark-charm-tab add-tab-clip" data-action="open-new-page" data-mode="page" title="按区域加新页或插入新分隔卡">
+                    ${renderAddPagePaperclipSvg()}
+                    <span class="charm-hover-tag">＋ 按区域加页 / 分隔卡</span>
+                  </div>
+                </nav>
               </div>
             </div>
 
             <div class="spread-nav-footer">
-              <button class="nav-turn-btn" data-action="turn-page" data-delta="${-step}" ${displayIdx <= 0 ? 'disabled' : ''}>
+              <button class="nav-turn-btn" data-action="turn-adj" data-dir="prev" ${displayIdx <= 0 ? 'disabled' : ''}>
                 ◀ 上一页
               </button>
               <div class="footer-center-group">
                 <span>
-                  ${displayIdx + 1}${!ui.singleMode && displayIdx + 1 < pages.length ? `–${displayIdx + 2}` : ''} / ${pages.length}
+                  ${activeSec?.dividerPage ? `${escapeHtml(activeSec.name)}区 · ` : ''}P.${displayIdx + 1}${!ui.singleMode && displayIdx + 1 < pages.length ? `–${displayIdx + 2}` : ''} / ${pages.length}
                 </span>
-                ${
-                  ui.editMode
-                    ? `
-                  <button class="quick-add-page-btn" data-action="quick-add-one-page">＋ 续新页</button>
-                  <button class="quick-add-page-btn" data-action="quick-batch-pages">📚 批量加页</button>
-                  <button class="quick-add-page-btn" data-action="open-new-page">📋 选模板加页</button>
-                `
-                    : ''
-                }
+                <button class="quick-add-page-btn" data-action="toggle-book-width" title="统一切换整本手账为宽页或修长窄页版型">
+                  📐 ${isNarrowBook ? '当前：窄页本（切宽页）' : '当前：宽页本（切窄页）'}
+                </button>
+                <button class="quick-add-page-btn" data-action="quick-add-one-page" title="直接在当前所在区域最后一页之后补充新页">＋ 本区续页</button>
+                <button class="quick-add-page-btn" data-action="open-new-page" data-mode="divider" title="插入新的区域分隔卡并挂载书签">🗂️ 加分隔卡</button>
               </div>
-              <button class="nav-turn-btn" data-action="turn-page" data-delta="${step}" ${displayIdx + step >= pages.length ? 'disabled' : ''}>
+              <button class="nav-turn-btn" data-action="turn-adj" data-dir="next" ${!canNext || nextTarget === displayIdx ? 'disabled' : ''}>
                 下一页 ▶
               </button>
             </div>
           </div>
-
-          <nav class="index-tabs-rail" aria-label="右侧异形物件书签贴">
-            ${tabsHtml}
-            ${
-              ui.editMode
-                ? `<div class="bookmark-charm-tab" data-action="quick-add-one-page" title="一键续加新活页纸">
-                    ${renderAddPagePaperclipSvg()}
-                    <span class="charm-hover-tag">＋ 续加新活页纸</span>
-                  </div>`
-                : ''
-            }
-          </nav>
         </div>
       </main>
     </div>
@@ -581,12 +677,325 @@ function renderApp() {
 }
 
 /* =========================================================
+   FLOATING STATIONERY INK & HIGHLIGHTER SELECTION POPOVER
+   (编辑文字框选时浮现胡桃木黄铜墨水笔刷工具条，告别廉价网页默认蓝！)
+   ========================================================= */
+let inkPopoverEl = null;
+let activeInputSelTarget = null;
+
+function initStationerySelectionPopover() {
+  if (inkPopoverEl) return;
+  inkPopoverEl = document.createElement('div');
+  inkPopoverEl.id = 'ink-selection-popover';
+  inkPopoverEl.className = 'ink-selection-popover hidden';
+  document.body.appendChild(inkPopoverEl);
+
+  inkPopoverEl.addEventListener('mousedown', (e) => {
+    // Keep focus & text selection intact while clicking pen buttons!
+    e.preventDefault();
+    e.stopPropagation();
+    const btn = e.target.closest('[data-ink-cmd]');
+    if (!btn) return;
+    applyInkSelectionCommand(btn.dataset.inkCmd);
+  });
+
+  document.addEventListener('selectionchange', scheduleSelectionPopoverCheck);
+  document.addEventListener('mouseup', () => setTimeout(scheduleSelectionPopoverCheck, 15));
+  document.addEventListener('keyup', scheduleSelectionPopoverCheck);
+}
+
+let selCheckTimer = null;
+function scheduleSelectionPopoverCheck() {
+  if (selCheckTimer) clearTimeout(selCheckTimer);
+  selCheckTimer = setTimeout(updateSelectionPopoverPosition, 20);
+}
+
+function hideSelectionPopover() {
+  activeInputSelTarget = null;
+  if (inkPopoverEl) inkPopoverEl.classList.add('hidden');
+}
+
+function updateSelectionPopoverPosition() {
+  if (!inkPopoverEl || store.ui.modal || turnAnimState) {
+    hideSelectionPopover();
+    return;
+  }
+
+  const activeEl = document.activeElement;
+
+  // Case 1: Selection inside <input type="text"> or <textarea> on a journal page
+  if (
+    (activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement) &&
+    activeEl.closest('.loose-page') &&
+    typeof activeEl.selectionStart === 'number' &&
+    activeEl.selectionEnd > activeEl.selectionStart
+  ) {
+    const selectedStr = activeEl.value.slice(activeEl.selectionStart, activeEl.selectionEnd).trim();
+    if (!selectedStr) {
+      hideSelectionPopover();
+      return;
+    }
+    activeInputSelTarget = activeEl;
+    const r = activeEl.getBoundingClientRect();
+    inkPopoverEl.innerHTML = `
+      <span class="ink-pop-nib">✒️ 墨水选区</span>
+      <button type="button" data-ink-cmd="quote-cn" title="加上直角引号">「引」</button>
+      <button type="button" data-ink-cmd="book-quote" title="加上书名号">《名》</button>
+      <button type="button" data-ink-cmd="clip-to-pet" title="将所选文字摘录为一张便利贴">📌 摘成便签</button>
+      <button type="button" data-ink-cmd="copy-sel" title="复制所选文字">复制</button>
+    `;
+    positionPopoverAboveRect(r.left + Math.min(80, r.width * 0.35), r.top);
+    return;
+  }
+
+  // Case 2: Selection inside rich handwritten [contenteditable="true"] note area
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) {
+    hideSelectionPopover();
+    return;
+  }
+  const range = sel.getRangeAt(0);
+  const text = sel.toString().trim();
+  if (!text) {
+    hideSelectionPopover();
+    return;
+  }
+  const anchorEl =
+    range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+      ? range.commonAncestorContainer
+      : range.commonAncestorContainer.parentElement;
+  const richHost = anchorEl?.closest?.('.rich-hand-editable');
+  if (!richHost) {
+    hideSelectionPopover();
+    return;
+  }
+
+  activeInputSelTarget = null;
+  const rect = range.getBoundingClientRect();
+  if (!rect.width && !rect.height) {
+    hideSelectionPopover();
+    return;
+  }
+
+  inkPopoverEl.innerHTML = `
+    <span class="ink-pop-nib" title="斑马温和荧光笔与钢笔标注">🖋️</span>
+    <button type="button" class="hl-dot amber" data-ink-cmd="hl-amber" title="涂暖杏黄荧光笔">杏黄</button>
+    <button type="button" class="hl-dot rose" data-ink-cmd="hl-rose" title="涂樱花粉荧光笔">樱粉</button>
+    <button type="button" class="hl-dot mint" data-ink-cmd="hl-mint" title="涂豆绿荧光笔">豆绿</button>
+    <button type="button" class="hl-dot sky" data-ink-cmd="hl-sky" title="涂晴空蓝荧光笔">晴蓝</button>
+    <span class="ink-pop-sep"></span>
+    <button type="button" data-ink-cmd="ink-wavy" title="画朱砂红波浪重点线">〰 波浪</button>
+    <button type="button" data-ink-cmd="quote-cn" title="加台词引号">「 」</button>
+    <button type="button" data-ink-cmd="clip-to-pet" title="摘录成一张半透明便利贴">📌 摘便签</button>
+    <button type="button" data-ink-cmd="clear-mark" title="擦除所选文字的荧光笔标记">擦除</button>
+  `;
+  positionPopoverAboveRect(rect.left + rect.width / 2, rect.top);
+}
+
+function positionPopoverAboveRect(centerX, topY) {
+  inkPopoverEl.classList.remove('hidden');
+  const pw = inkPopoverEl.offsetWidth || 290;
+  const ph = inkPopoverEl.offsetHeight || 34;
+  const left = Math.max(12, Math.min(window.innerWidth - pw - 12, centerX - pw / 2));
+  const top = topY - ph - 10 < 8 ? topY + 26 : topY - ph - 10;
+  inkPopoverEl.style.left = `${Math.round(left)}px`;
+  inkPopoverEl.style.top = `${Math.round(top)}px`;
+}
+
+function applyInkSelectionCommand(cmd) {
+  // Handle <input> / <textarea> commands
+  if (activeInputSelTarget) {
+    const el = activeInputSelTarget;
+    const s = el.selectionStart;
+    const e = el.selectionEnd;
+    const picked = el.value.slice(s, e);
+    if (!picked) return;
+
+    if (cmd === 'copy-sel') {
+      navigator.clipboard?.writeText(picked);
+      hideSelectionPopover();
+      return;
+    }
+    if (cmd === 'clip-to-pet') {
+      const pageEl = el.closest('.loose-page');
+      if (pageEl?.dataset.pageId) spawnClippedPetNote(pageEl.dataset.pageId, picked);
+      hideSelectionPopover();
+      return;
+    }
+    const wrapped = cmd === 'book-quote' ? `《${picked}》` : `「${picked}」`;
+    el.setRangeText(wrapped, s, e, 'select');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    hideSelectionPopover();
+    return;
+  }
+
+  // Handle [contenteditable="true"] rich hand-note commands
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+  const range = sel.getRangeAt(0);
+  const anchorEl =
+    range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+      ? range.commonAncestorContainer
+      : range.commonAncestorContainer.parentElement;
+  const richHost = anchorEl?.closest?.('.rich-hand-editable');
+  if (!richHost) return;
+
+  const plainSelected = sel.toString();
+  if (!plainSelected.trim()) return;
+
+  if (cmd === 'clip-to-pet') {
+    const pageEl = richHost.closest('.loose-page');
+    if (pageEl?.dataset.pageId) spawnClippedPetNote(pageEl.dataset.pageId, plainSelected.trim());
+    sel.collapseToEnd();
+    hideSelectionPopover();
+    return;
+  }
+
+  if (cmd === 'clear-mark') {
+    const textNode = document.createTextNode(plainSelected);
+    range.deleteContents();
+    range.insertNode(textNode);
+    // If parent itself is a <mark> or <span class="ink-..."> that now matches, unwrap it cleanly
+    const p = textNode.parentElement;
+    if (p && p !== richHost && (p.tagName === 'MARK' || p.tagName === 'SPAN')) {
+      p.replaceWith(...p.childNodes);
+    }
+    syncRichEditableToStore(richHost);
+    sel.removeAllRanges();
+    hideSelectionPopover();
+    return;
+  }
+
+  if (cmd === 'quote-cn') {
+    const textNode = document.createTextNode(`「${plainSelected}」`);
+    range.deleteContents();
+    range.insertNode(textNode);
+    syncRichEditableToStore(richHost);
+    sel.removeAllRanges();
+    hideSelectionPopover();
+    return;
+  }
+
+  // Highlighter or Wavy Red Ink
+  const wrapper = document.createElement(cmd.startsWith('hl-') ? 'mark' : 'span');
+  wrapper.className = cmd;
+  wrapper.textContent = plainSelected;
+  range.deleteContents();
+  range.insertNode(wrapper);
+  syncRichEditableToStore(richHost);
+  sel.removeAllRanges();
+  hideSelectionPopover();
+}
+
+function spawnClippedPetNote(pageId, text) {
+  const p = store.state?.pages.find((x) => x.id === pageId);
+  if (!p) return;
+  if (!p.stickers) p.stickers = [];
+  const st = {
+    id: uid('pet'),
+    kind: 'pet-note',
+    iconType: 'quill',
+    collapsed: false,
+    content: `摘录：「<mark class="hl-amber">${escapeHtml(text)}</mark>」`,
+    color: PET_NOTE_THEMES.quill.bg,
+    x: 48,
+    y: 78,
+    scale: 0.96,
+    rotation: -1.2,
+    zIndex: (p.stickers.length || 0) + 10,
+  };
+  p.stickers.push(st);
+  store.ui.justToggledStickerId = st.id;
+  store.scheduleSave();
+  patchSingleStickerDOM(pageId, st.id);
+}
+
+function syncRichEditableToStore(el) {
+  const bind = el.dataset.richBind;
+  if (!bind) return;
+  const page = store.state?.pages.find((p) => p.id === el.dataset.pageId);
+  if (!page) return;
+  const cleaned = sanitizeRichHandHtml(el.innerHTML);
+
+  if (bind === 'sticker-text') {
+    const st = page.stickers?.find((s) => s.id === el.dataset.stickerId);
+    if (st) {
+      st.content = cleaned;
+      store.scheduleSave();
+    }
+    return;
+  }
+
+  if (bind === 'craft-inside') {
+    const st = page.stickers?.find((s) => s.id === el.dataset.stickerId);
+    if (st) {
+      st.insideText = cleaned;
+      store.scheduleSave();
+    }
+    return;
+  }
+
+  const entry = page.entries?.find((en) => en.id === el.dataset.entryId);
+  if (!entry) return;
+
+  if (bind === 'entry-prop') {
+    entry[el.dataset.prop] = cleaned;
+    store.scheduleSave();
+  } else if (bind === 'entry-field') {
+    if (!entry.fieldValues) entry.fieldValues = {};
+    entry.fieldValues[el.dataset.fieldId] = cleaned;
+    store.scheduleSave();
+  }
+}
+
+/* =========================================================
    EVENT DELEGATION (Zero-Flicker Surgical DOM Updates!)
    ========================================================= */
 
 appEl.addEventListener('input', (e) => {
   const t = e.target;
   if (!(t instanceof HTMLElement)) return;
+
+  if (t.classList.contains('rich-hand-editable')) {
+    syncRichEditableToStore(t);
+    return;
+  }
+
+  // Live range sliders inside Card Background Modal
+  if (t.dataset.action === 'slide-card-bg-veil' || t.dataset.action === 'slide-card-bg-posy') {
+    const page = store.state?.pages.find((p) => p.id === t.dataset.pageId);
+    const entry = page?.entries?.find((en) => en.id === t.dataset.entryId);
+    if (!entry) return;
+    if (!entry.cardBg) entry.cardBg = { url: '', mode: 'vellum', veil: 0.78, posY: 50 };
+    if (t.dataset.action === 'slide-card-bg-veil') {
+      entry.cardBg.veil = Number((Number(t.value) / 100).toFixed(2));
+    } else {
+      entry.cardBg.posY = Number(t.value);
+    }
+    const labelStrong = t.parentElement?.querySelector('label strong');
+    if (labelStrong) labelStrong.textContent = `${t.value}%`;
+    const layer = appEl.querySelector(`.tracker-card[data-entry-id="${entry.id}"] .entry-bg-layer`);
+    if (layer) {
+      layer.style.setProperty('--bg-veil', String(entry.cardBg.veil));
+      layer.style.setProperty('--bg-posy', `${entry.cardBg.posY}%`);
+    }
+    store.scheduleSave();
+    return;
+  }
+
+  // Craft sub-image captions inside Craft Edit Modal
+  if (t.dataset.craftCap !== undefined && store.ui.modal?.type === 'craft-edit') {
+    const { pageId, stickerId } = store.ui.modal.payload;
+    const p = store.state?.pages.find((x) => x.id === pageId);
+    const st = p?.stickers?.find((x) => x.id === stickerId);
+    const idx = Number(t.dataset.craftCap);
+    const list = st?.kind === 'craft-pocket' ? st.cards : st?.frames;
+    if (list?.[idx]) {
+      list[idx].caption = t.value;
+      store.scheduleSave();
+    }
+    return;
+  }
 
   const bind = t.dataset.bind;
   if (!bind) {
@@ -608,12 +1017,16 @@ appEl.addEventListener('input', (e) => {
     return;
   }
 
-  if (bind === 'sticker-text') {
-    const st = page.stickers?.find((s) => s.id === t.dataset.stickerId);
-    if (st) {
-      st.content = t.value;
-      store.scheduleSave();
-    }
+  if (bind === 'section-name') {
+    page.sectionName = t.value;
+    if (page.tabLabel !== undefined) page.tabLabel = t.value.slice(0, 6);
+    store.scheduleSave();
+    return;
+  }
+
+  if (bind === 'section-quote') {
+    page.sectionQuote = t.value;
+    store.scheduleSave();
     return;
   }
 
@@ -631,7 +1044,6 @@ appEl.addEventListener('input', (e) => {
   }
 });
 
-// Auto-convert pasted URLs in PLATFORM / URL inputs into clickable jump links as soon as user finishes typing!
 appEl.addEventListener('focusout', (e) => {
   const t = e.target;
   if (!(t instanceof HTMLInputElement) || !t.dataset.linkCapable) return;
@@ -655,6 +1067,12 @@ appEl.addEventListener('keydown', (e) => {
 });
 
 appEl.addEventListener('click', async (e) => {
+  if (Date.now() < suppressNextClickUntil) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+
   const btn = e.target.closest('[data-action]');
   if (!btn) {
     if (!e.target.closest('.sticker-node') && !e.target.closest('.stationery-tray') && !e.target.closest('.stationery-dock')) {
@@ -674,12 +1092,39 @@ appEl.addEventListener('click', async (e) => {
 
   if (action === 'toggle-drawer') {
     const which = btn.dataset.drawer;
-    store.setUI({ activeDrawer: store.ui.activeDrawer === which ? null : which });
+    store.setUI({
+      activeDrawer: store.ui.activeDrawer === which ? null : which,
+      pendingDeletePageId: null,
+    });
     return;
   }
 
   if (action === 'close-drawer') {
-    store.setUI({ activeDrawer: null });
+    store.setUI({ activeDrawer: null, pendingDeletePageId: null });
+    return;
+  }
+
+  if (action === 'drawer-ask-del-page') {
+    e.stopPropagation();
+    const pid = btn.dataset.pageId;
+    store.setUI({ pendingDeletePageId: pid });
+    setTimeout(() => {
+      if (store.ui.pendingDeletePageId === pid) {
+        store.setUI({ pendingDeletePageId: null });
+      }
+    }, 3500);
+    return;
+  }
+
+  if (action === 'drawer-confirm-del-page') {
+    e.stopPropagation();
+    const pid = btn.dataset.pageId;
+    store.mutate((s, ui) => {
+      if (s.pages.length <= 1) return;
+      s.pages = s.pages.filter((p) => p.id !== pid);
+      ui.pendingDeletePageId = null;
+      ui.leftIndex = Math.max(0, Math.min(ui.leftIndex, s.pages.length - 1));
+    });
     return;
   }
 
@@ -688,6 +1133,193 @@ appEl.addEventListener('click', async (e) => {
     return;
   }
 
+  /* ---------- Per-Entry Independent Card Background ---------- */
+  if (action === 'open-card-bg') {
+    store.setUI({
+      activeDrawer: null,
+      modal: { type: 'card-bg', payload: { pageId: btn.dataset.pageId, entryId: btn.dataset.entryId } },
+    });
+    return;
+  }
+
+  if (action === 'pick-preset-card-bg') {
+    store.mutate((s) => {
+      const p = s.pages.find((x) => x.id === btn.dataset.pageId);
+      const en = p?.entries?.find((x) => x.id === btn.dataset.entryId);
+      if (!en) return;
+      en.cardBg = {
+        url: btn.dataset.url,
+        mode: en.cardBg?.mode || 'vellum',
+        veil: en.cardBg?.veil ?? 0.78,
+        posY: en.cardBg?.posY ?? 50,
+      };
+    });
+    return;
+  }
+
+  if (action === 'set-card-bg-mode') {
+    store.mutate((s) => {
+      const p = s.pages.find((x) => x.id === btn.dataset.pageId);
+      const en = p?.entries?.find((x) => x.id === btn.dataset.entryId);
+      if (!en) return;
+      if (!en.cardBg) en.cardBg = { url: '', mode: 'vellum', veil: 0.78, posY: 50 };
+      en.cardBg.mode = btn.dataset.mode;
+    });
+    return;
+  }
+
+  if (action === 'clear-card-bg') {
+    store.mutate((s, ui) => {
+      const p = s.pages.find((x) => x.id === btn.dataset.pageId);
+      const en = p?.entries?.find((x) => x.id === btn.dataset.entryId);
+      if (en) delete en.cardBg;
+      ui.modal = null;
+    });
+    return;
+  }
+
+  /* ---------- 4 Interactive Paper Crafting Mechanisms ---------- */
+  if (action === 'place-craft') {
+    const preset = CRAFT_PRESETS.find((c) => c.id === btn.dataset.craftId);
+    const visible = getVisiblePages();
+    const targetPage =
+      visible.find((p) => p.id === store.ui.selectedStickerPageId) ||
+      visible.find((p) => p.pageType !== 'divider') ||
+      visible[0];
+    if (!preset || !targetPage) return;
+
+    const newCraft = {
+      id: uid('craft'),
+      ...preset.defaultData(),
+      x: 52 + Math.round((Math.random() - 0.5) * 18),
+      y: 58 + Math.round((Math.random() - 0.5) * 16),
+      scale: 0.96,
+      rotation: Number(((Math.random() - 0.5) * 3).toFixed(1)),
+      zIndex: (targetPage.stickers?.length || 0) + 10,
+    };
+
+    store.mutate((s, ui) => {
+      const p = s.pages.find((x) => x.id === targetPage.id);
+      if (!p.stickers) p.stickers = [];
+      p.stickers.push(newCraft);
+      ui.activeDrawer = null;
+    });
+    return;
+  }
+
+  if (action === 'craft-pocket-toggle') {
+    e.stopPropagation();
+    const { pageId, stickerId } = btn.dataset;
+    const p = store.state.pages.find((x) => x.id === pageId);
+    const st = p?.stickers?.find((x) => x.id === stickerId);
+    if (!st) return;
+    st.pulledOut = !st.pulledOut;
+    store.scheduleSave();
+    patchSingleStickerDOM(pageId, stickerId);
+    return;
+  }
+
+  if (action === 'craft-pocket-cycle') {
+    e.stopPropagation();
+    const { pageId, stickerId } = btn.dataset;
+    const p = store.state.pages.find((x) => x.id === pageId);
+    const st = p?.stickers?.find((x) => x.id === stickerId);
+    if (!st || !st.cards?.length) return;
+    st.activeCardIdx = ((st.activeCardIdx || 0) + 1) % st.cards.length;
+    st.pulledOut = true;
+    store.scheduleSave();
+    patchSingleStickerDOM(pageId, stickerId);
+    return;
+  }
+
+  if (action === 'craft-flip-toggle') {
+    e.stopPropagation();
+    const { pageId, stickerId } = btn.dataset;
+    const p = store.state.pages.find((x) => x.id === pageId);
+    const st = p?.stickers?.find((x) => x.id === stickerId);
+    if (!st) return;
+    st.flipped = !st.flipped;
+    store.scheduleSave();
+    patchSingleStickerDOM(pageId, stickerId);
+    return;
+  }
+
+  if (action === 'craft-waterfall-pull') {
+    e.stopPropagation();
+    const { pageId, stickerId } = btn.dataset;
+    const p = store.state.pages.find((x) => x.id === pageId);
+    const st = p?.stickers?.find((x) => x.id === stickerId);
+    if (!st || !st.frames?.length) return;
+    st.stepIndex = ((st.stepIndex || 0) + 1) % st.frames.length;
+    store.scheduleSave();
+    patchSingleStickerDOM(pageId, stickerId);
+    return;
+  }
+
+  if (action === 'craft-waterfall-step') {
+    e.stopPropagation();
+    const { pageId, stickerId, step } = btn.dataset;
+    const p = store.state.pages.find((x) => x.id === pageId);
+    const st = p?.stickers?.find((x) => x.id === stickerId);
+    if (!st) return;
+    st.stepIndex = Number(step || 0);
+    store.scheduleSave();
+    patchSingleStickerDOM(pageId, stickerId);
+    return;
+  }
+
+  if (action === 'open-craft-edit') {
+    e.stopPropagation();
+    store.setUI({
+      modal: { type: 'craft-edit', payload: { pageId: btn.dataset.pageId, stickerId: btn.dataset.stickerId } },
+    });
+    return;
+  }
+
+  if (action === 'del-craft-subimg') {
+    const { pageId, stickerId, idx } = btn.dataset;
+    store.mutate((s) => {
+      const p = s.pages.find((x) => x.id === pageId);
+      const st = p?.stickers?.find((x) => x.id === stickerId);
+      if (!st) return;
+      const list = st.kind === 'craft-pocket' ? st.cards : st.frames;
+      if (list && list.length > 1) {
+        list.splice(Number(idx), 1);
+        st.activeCardIdx = 0;
+        st.stepIndex = 0;
+      }
+    });
+    return;
+  }
+
+  if (action === 'save-craft-edit') {
+    const { pageId, stickerId } = btn.dataset;
+    store.mutate((s, ui) => {
+      const p = s.pages.find((x) => x.id === pageId);
+      const st = p?.stickers?.find((x) => x.id === stickerId);
+      if (st) {
+        if (st.kind === 'craft-pocket') {
+          st.title = document.getElementById('ce-pocket-title')?.value?.trim() || '硫酸纸剧照插袋';
+          st.pocketTint = document.getElementById('ce-pocket-tint')?.value || 'vellum-white';
+        } else if (st.kind === 'craft-flip') {
+          st.coverTitle = document.getElementById('ce-flip-title')?.value?.trim() || '翻翻卡';
+          st.coverSubtitle = document.getElementById('ce-flip-sub')?.value?.trim() || '点击掀开 ↗';
+        } else if (st.kind === 'craft-waterfall') {
+          st.title = document.getElementById('ce-wf-title')?.value?.trim() || '瀑布拉拉卡';
+        } else if (st.kind === 'craft-ticket') {
+          st.movieTitle = document.getElementById('ce-tk-title')?.value?.trim() || '纪念票根';
+          st.ticketColor = document.getElementById('ce-tk-color')?.value || 'burgundy';
+          st.metaLine = document.getElementById('ce-tk-meta')?.value?.trim() || '';
+          st.stampText = document.getElementById('ce-tk-stamp')?.value?.trim() || 'ADMIT ONE';
+          st.quote = document.getElementById('ce-tk-quote')?.value?.trim() || '';
+        }
+      }
+      ui.modal = null;
+    });
+    return;
+  }
+
+  /* ---------- Moments, Tour & Sticky Notes ---------- */
   if (action === 'open-quick-moment') {
     const visible = getVisiblePages();
     const firstTrackerPage = visible.find((p) => p.pageType === 'tracker' && p.entries?.length);
@@ -730,36 +1362,6 @@ appEl.addEventListener('click', async (e) => {
     return;
   }
 
-  // Quick stick a translucent sticky note (only inserts 1 DOM node — zero flicker on existing notes!)
-  if (action === 'quick-stick-pet') {
-    const pageId = btn.dataset.pageId;
-    const themeKeys = Object.keys(PET_NOTE_THEMES);
-    const p = store.state.pages.find((x) => x.id === pageId);
-    if (!p) return;
-    if (!p.stickers) p.stickers = [];
-    const iconType = themeKeys[p.stickers.length % themeKeys.length];
-    const th = PET_NOTE_THEMES[iconType];
-    const st = {
-      id: uid('pet'),
-      kind: 'pet-note',
-      iconType,
-      collapsed: false,
-      content: '',
-      color: th.bg,
-      x: 45 + Math.round((Math.random() - 0.5) * 18),
-      y: 75 + Math.round((Math.random() - 0.5) * 10),
-      scale: 1,
-      rotation: Number(((Math.random() - 0.5) * 3).toFixed(1)),
-      zIndex: (p.stickers.length || 0) + 8,
-    };
-    p.stickers.push(st);
-    store.ui.justToggledStickerId = st.id;
-    store.scheduleSave();
-    patchSingleStickerDOM(pageId, st.id);
-    return;
-  }
-
-  // Collapse sticky note: updates ONLY this one sticky note DOM node!
   if (action === 'collapse-pet') {
     e.stopPropagation();
     const pageId = btn.dataset.pageId;
@@ -786,7 +1388,6 @@ appEl.addEventListener('click', async (e) => {
     return;
   }
 
-  // Cycle sticky note icon/paper color: updates ONLY this one sticky note DOM node!
   if (action === 'cycle-pet-theme') {
     e.stopPropagation();
     const pageId = btn.dataset.pageId;
@@ -803,7 +1404,6 @@ appEl.addEventListener('click', async (e) => {
     return;
   }
 
-  // Delete sticky note: removes ONLY this one sticky note DOM node!
   if (action === 'st-del-direct') {
     e.stopPropagation();
     const pageId = btn.dataset.pageId;
@@ -816,55 +1416,51 @@ appEl.addEventListener('click', async (e) => {
     return;
   }
 
+  /* ---------- Page Turning & Section Navigation ---------- */
   if (action === 'corner-turn-next') {
-    const step = store.ui.singleMode ? 1 : 2;
-    if (store.ui.leftIndex + step < store.state.pages.length) {
-      turnToIndexWithFlip(store.ui.leftIndex + step, 'next');
-    }
+    const next = computeAdjacentSpreadIndex(store.ui.leftIndex, 'next');
+    turnToIndexWithFlip(next, 'next');
     return;
   }
 
   if (action === 'corner-turn-prev') {
-    const step = store.ui.singleMode ? 1 : 2;
-    if (store.ui.leftIndex > 0) {
-      turnToIndexWithFlip(Math.max(0, store.ui.leftIndex - step), 'prev');
-    }
+    const prev = computeAdjacentSpreadIndex(store.ui.leftIndex, 'prev');
+    turnToIndexWithFlip(prev, 'prev');
     return;
   }
 
-  if (action === 'turn-page') {
-    const delta = Number(btn.dataset.delta || 1);
-    const maxIdx = Math.max(0, store.state.pages.length - 1);
-    const nextIdx = Math.max(0, Math.min(maxIdx, store.ui.leftIndex + delta));
-    turnToIndexWithFlip(nextIdx, delta > 0 ? 'next' : 'prev');
+  if (action === 'turn-adj') {
+    const dir = btn.dataset.dir === 'prev' ? 'prev' : 'next';
+    const target = computeAdjacentSpreadIndex(store.ui.leftIndex, dir);
+    turnToIndexWithFlip(target, dir);
     return;
   }
 
   if (action === 'quick-add-one-page') {
-    quickAppendPages(store.ui.singleMode ? 1 : 2);
+    insertPagesIntoSection(null, 1);
     return;
   }
 
-  if (action === 'quick-batch-pages') {
-    const raw = window.prompt('想往活页本里补充几张新活页纸？（1 ~ 30）', '4');
-    if (!raw) return;
-    const count = parseInt(raw, 10);
-    if (count > 0) quickAppendPages(count);
+  if (action === 'quick-add-in-section') {
+    insertPagesIntoSection(btn.dataset.sectionId, 1);
+    return;
+  }
+
+  if (action === 'switch-newpage-tab') {
+    store.setUI({ modal: { type: 'new-page', payload: { ...store.ui.modal?.payload, mode: btn.dataset.mode } } });
     return;
   }
 
   if (action === 'jump-index') {
     const idx = Number(btn.dataset.index || 0);
-    const aligned = store.ui.singleMode ? idx : idx % 2 === 1 ? idx - 1 : idx;
-    turnToIndexWithFlip(Math.max(0, aligned));
+    turnToIndexWithFlip(alignSpreadIndexForTarget(idx));
     return;
   }
 
   if (action === 'jump-to-page') {
     const idx = store.state.pages.findIndex((p) => p.id === btn.dataset.pageId);
     if (idx >= 0) {
-      const aligned = store.ui.singleMode ? idx : idx % 2 === 1 ? idx - 1 : idx;
-      turnToIndexWithFlip(Math.max(0, aligned));
+      turnToIndexWithFlip(alignSpreadIndexForTarget(idx));
     }
     return;
   }
@@ -876,8 +1472,6 @@ appEl.addEventListener('click', async (e) => {
         s.pages.push({
           id: uid('page'),
           title: '观影追番月历',
-          tabLabel: '月历联动',
-          tabColor: '#60a5fa',
           pageType: 'calendar',
           pageSize: 'full',
           paperStyle: 'cream-grid',
@@ -887,8 +1481,7 @@ appEl.addEventListener('click', async (e) => {
       });
       idx = store.state.pages.length - 1;
     }
-    const aligned = store.ui.singleMode ? idx : idx % 2 === 1 ? idx - 1 : idx;
-    turnToIndexWithFlip(Math.max(0, aligned));
+    turnToIndexWithFlip(alignSpreadIndexForTarget(idx));
     return;
   }
 
@@ -906,7 +1499,10 @@ appEl.addEventListener('click', async (e) => {
     const itemId = btn.dataset.itemId;
     const item = store.state.stickerPacks.flatMap((p) => p.items).find((i) => i.id === itemId);
     const visible = getVisiblePages();
-    const targetPage = visible.find((p) => p.id === store.ui.selectedStickerPageId) || visible[0];
+    const targetPage =
+      visible.find((p) => p.id === store.ui.selectedStickerPageId) ||
+      visible.find((p) => p.pageType !== 'divider') ||
+      visible[0];
     if (!item || !targetPage) return;
 
     const newSticker = {
@@ -962,10 +1558,98 @@ appEl.addEventListener('click', async (e) => {
     return;
   }
 
-  if (action === 'toggle-narrow') {
+  if (action === 'toggle-book-width') {
     store.mutate((s) => {
-      const p = s.pages.find((x) => x.id === btn.dataset.pageId);
-      if (p) p.pageSize = p.pageSize === 'narrow' ? 'full' : 'narrow';
+      s.settings.pageWidth = s.settings.pageWidth === 'narrow' ? 'wide' : 'narrow';
+    });
+    return;
+  }
+
+  if (action === 'set-book-width') {
+    store.mutate((s) => {
+      s.settings.pageWidth = btn.dataset.width === 'narrow' ? 'narrow' : 'wide';
+    });
+    return;
+  }
+
+  /* ---------- Airing Schedule Modal & Dynamic Calendar Forecast ---------- */
+  if (action === 'open-air-schedule') {
+    store.setUI({
+      activeDrawer: null,
+      modal: {
+        type: 'air-schedule',
+        payload: { pageId: btn.dataset.pageId, entryId: btn.dataset.entryId },
+      },
+    });
+    return;
+  }
+
+  if (action === 'cycle-sched-day' && store.ui.modal?.type === 'air-schedule') {
+    syncAirScheduleFormInputs();
+    const day = Number(btn.dataset.day);
+    const draft = store.ui.modal.payload.draft;
+    if (draft) {
+      const curr = Number(draft.weekdayCounts?.[day] || 0);
+      const next = (curr + 1) % 5; // 0 -> 1 -> 2 -> 3 -> 4 -> 0
+      if (!draft.weekdayCounts) draft.weekdayCounts = {};
+      if (next === 0) delete draft.weekdayCounts[day];
+      else draft.weekdayCounts[day] = next;
+      store.notify();
+    }
+    return;
+  }
+
+  if (action === 'sched-preset' && store.ui.modal?.type === 'air-schedule') {
+    syncAirScheduleFormInputs();
+    const draft = store.ui.modal.payload.draft;
+    if (draft) {
+      const p = btn.dataset.preset;
+      if (p === 'fri-1') draft.weekdayCounts = { 5: 1 };
+      else if (p === 'sat-1') draft.weekdayCounts = { 6: 1 };
+      else if (p === 'wknd-1') draft.weekdayCounts = { 6: 1, 7: 1 };
+      else if (p === 'mon5-sat2') draft.weekdayCounts = { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 2 };
+      else if (p === 'daily-2') draft.weekdayCounts = { 1: 2, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 7: 2 };
+      else draft.weekdayCounts = {};
+      store.notify();
+    }
+    return;
+  }
+
+  if (action === 'save-air-schedule' && store.ui.modal?.type === 'air-schedule') {
+    syncAirScheduleFormInputs();
+    const draft = store.ui.modal.payload.draft;
+    const { pageId, entryId } = btn.dataset;
+    store.mutate((s, ui) => {
+      const p = s.pages.find((x) => x.id === pageId);
+      const en = p?.entries?.find((x) => x.id === entryId);
+      if (en && draft) {
+        const hasAny = [1, 2, 3, 4, 5, 6, 7].some((d) => Number(draft.weekdayCounts?.[d] || 0) > 0);
+        en.airSchedule = {
+          enabled: hasAny,
+          weekdayCounts: { ...draft.weekdayCounts },
+          airedUpTo: Math.max(0, Number(draft.airedUpTo || 0)),
+          airTime: String(draft.airTime || '').trim(),
+          anchorDate: String(draft.anchorDate || '').trim(),
+        };
+        if (hasAny && String(en.endDate || '').trim() === '完结') {
+          en.endDate = '在追';
+          en.status = 'watching';
+        }
+      }
+      ui.modal = null;
+    });
+    return;
+  }
+
+  if (action === 'disable-air-schedule') {
+    const { pageId, entryId } = btn.dataset;
+    store.mutate((s, ui) => {
+      const p = s.pages.find((x) => x.id === pageId);
+      const en = p?.entries?.find((x) => x.id === entryId);
+      if (en) {
+        delete en.airSchedule;
+      }
+      ui.modal = null;
     });
     return;
   }
@@ -975,6 +1659,30 @@ appEl.addEventListener('click', async (e) => {
     store.mutate((s) => {
       const p = s.pages.find((x) => x.id === btn.dataset.pageId);
       if (p) p.paperStyle = order[(order.indexOf(p.paperStyle || 'cream-plain') + 1) % order.length];
+    });
+    return;
+  }
+
+  if (action === 'cycle-divider-theme') {
+    const order = DIVIDER_THEMES.map((d) => d.id);
+    store.mutate((s) => {
+      const p = s.pages.find((x) => x.id === btn.dataset.pageId);
+      if (p) p.dividerTheme = order[(order.indexOf(p.dividerTheme || 'kraft-archival') + 1) % order.length];
+    });
+    return;
+  }
+
+  if (action === 'move-bookmark-to-divider') {
+    store.mutate((s, ui) => {
+      const fromP = s.pages.find((x) => x.id === btn.dataset.fromPageId);
+      const toDiv = s.pages.find((x) => x.id === btn.dataset.toDividerId);
+      if (fromP && toDiv) {
+        toDiv.tabLabel = fromP.tabLabel;
+        if (fromP.tabShape) toDiv.tabShape = fromP.tabShape;
+        if (fromP.tabColor) toDiv.tabColor = fromP.tabColor;
+        delete fromP.tabLabel;
+        ui.modal = { type: 'page-settings', payload: { pageId: toDiv.id } };
+      }
     });
     return;
   }
@@ -1014,6 +1722,14 @@ appEl.addEventListener('click', async (e) => {
         delete entry.episodes[ep];
       } else {
         entry.episodes[ep] = { episode: ep, watchedAt: todayISO(), color: entry.dotColor || '#4c6ef5' };
+      }
+      // Keep airedUpTo automatically synced with watched episodes if user checks off newly aired episodes!
+      if (entry.airSchedule?.enabled) {
+        const nums = Object.keys(entry.episodes).map(Number);
+        const maxW = nums.length ? Math.max(...nums) : 0;
+        if (maxW > (entry.airSchedule.airedUpTo || 0)) {
+          entry.airSchedule.airedUpTo = maxW;
+        }
       }
       shiftAnchorByEntry[entryId] = ep;
     });
@@ -1178,7 +1894,10 @@ appEl.addEventListener('click', async (e) => {
   }
 
   if (action === 'open-new-page') {
-    store.setUI({ modal: { type: 'new-page' }, activeDrawer: null });
+    store.setUI({
+      modal: { type: 'new-page', payload: { mode: btn.dataset.mode || 'page' } },
+      activeDrawer: null,
+    });
     return;
   }
 
@@ -1200,9 +1919,13 @@ appEl.addEventListener('click', async (e) => {
 
   if (action === 'save-page-settings') {
     const lbl = document.getElementById('ps-tab-label')?.value?.trim() || '';
+    const divTheme = document.getElementById('ps-divider-theme')?.value;
     store.mutate((s, ui) => {
       const p = s.pages.find((x) => x.id === btn.dataset.pageId);
-      if (p) p.tabLabel = lbl;
+      if (p) {
+        p.tabLabel = lbl || undefined;
+        if (divTheme) p.dividerTheme = divTheme;
+      }
       ui.modal = null;
     });
     return;
@@ -1216,7 +1939,7 @@ appEl.addEventListener('click', async (e) => {
       if (idx < 0 || target < 0 || target >= s.pages.length) return;
       const [moved] = s.pages.splice(idx, 1);
       s.pages.splice(target, 0, moved);
-      ui.leftIndex = ui.singleMode ? target : target % 2 === 1 ? target - 1 : target;
+      ui.leftIndex = alignSpreadIndexForTarget(target);
     });
     return;
   }
@@ -1257,7 +1980,6 @@ appEl.addEventListener('click', async (e) => {
     return;
   }
 
-  // Edit or bind clickable URL on PLATFORM / URL fields
   if (action === 'edit-platform-link') {
     const page = store.state.pages.find((p) => p.id === btn.dataset.pageId);
     const entry = page?.entries.find((en) => en.id === btn.dataset.entryId);
@@ -1427,6 +2149,7 @@ appEl.addEventListener('submit', (e) => {
     const a = Math.max(1, Number(fd.get('fromEp') || 1));
     const b = Math.max(a, Number(fd.get('toEp') || a));
     const note = String(fd.get('note') || '').trim();
+    const mountMode = String(fd.get('photoMountMode') || 'pocket');
     const images = store.ui.modal?.payload?.images || [];
 
     store.mutate((s, ui) => {
@@ -1450,7 +2173,7 @@ appEl.addEventListener('submit', (e) => {
           kind: 'pet-note',
           iconType: en.templateId === 'tpl-anime' ? 'heart' : 'film',
           collapsed: false,
-          content: `${en.title} (${epTag} · ${date.slice(5)})\n${note}`,
+          content: `${escapeHtml(en.title)} (${epTag} · ${date.slice(5)})<br>${escapeHtml(note)}`,
           x: 42 + Math.round((Math.random() - 0.5) * 14),
           y: 78,
           scale: 0.96,
@@ -1459,19 +2182,39 @@ appEl.addEventListener('submit', (e) => {
         });
         ui.justToggledStickerId = newId;
       }
-      images.forEach((img, idx) => {
-        p.stickers.push({
-          id: uid('stk'),
-          kind: 'image',
-          content: img.url,
-          caption: img.caption || `${en.title} Ep.${a}`,
-          x: Math.min(84, 72 + idx * 6),
-          y: 76,
-          scale: 0.9,
-          rotation: idx % 2 === 0 ? -3 : 3,
-          zIndex: p.stickers.length + 8,
-        });
-      });
+
+      if (images.length) {
+        if (mountMode === 'pocket') {
+          p.stickers.push({
+            id: uid('craft'),
+            kind: 'craft-pocket',
+            title: `${en.title || '剧照'} · 透卡袋`,
+            pocketTint: en.templateId === 'tpl-anime' ? 'vellum-rose' : 'vellum-white',
+            pulledOut: false,
+            activeCardIdx: 0,
+            cards: images.map((im) => ({ url: im.url, caption: im.caption || `${en.title} Ep.${a}` })),
+            x: 80,
+            y: 74,
+            scale: 0.92,
+            rotation: -2,
+            zIndex: p.stickers.length + 9,
+          });
+        } else {
+          images.forEach((img, idx) => {
+            p.stickers.push({
+              id: uid('stk'),
+              kind: 'image',
+              content: img.url,
+              caption: img.caption || `${en.title} Ep.${a}`,
+              x: Math.min(84, 72 + idx * 6),
+              y: 76,
+              scale: 0.9,
+              rotation: idx % 2 === 0 ? -3 : 3,
+              zIndex: p.stickers.length + 8,
+            });
+          });
+        }
+      }
 
       ui.modal = null;
       ui.selectedCalendarDate = date;
@@ -1479,18 +2222,16 @@ appEl.addEventListener('submit', (e) => {
     });
   }
 
+  // Add New Page(s) after the LAST page of the chosen section!
   if (e.target.id === 'new-page-form') {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const insertTarget = String(fd.get('insertTarget') || 'book-end');
     const kindRaw = String(fd.get('kind'));
     const baseTitle = String(fd.get('title') || '新活页').trim();
     const tabLabel = String(fd.get('tabLabel') || '').trim();
-    const count = Math.max(1, Math.min(30, Number(fd.get('count') || 2)));
-    const pageSize = String(fd.get('pageSize') || 'full');
+    const count = Math.max(1, Math.min(30, Number(fd.get('count') || 1)));
     const paperStyle = String(fd.get('paperStyle') || 'cream-plain');
-    const tabShape = String(fd.get('tabShape') || 'maple');
-    const foundShape = BOOKMARK_SHAPES.find((x) => x.id === tabShape);
-    const tabColor = foundShape?.color || '#fb923c';
 
     let pageType = 'tracker';
     let chosenTpl = store.state.templates[0];
@@ -1502,9 +2243,17 @@ appEl.addEventListener('submit', (e) => {
       pageType = 'calendar';
     }
 
-    let firstAddedIdx = 0;
+    let insertAt = store.state.pages.length;
+    if (insertTarget.startsWith('sec::')) {
+      const secId = insertTarget.slice(5);
+      const sec = getBinderSections(store.state).find((s) => s.id === secId);
+      if (sec) insertAt = sec.insertAfterIndex;
+    } else if (insertTarget === 'after-current') {
+      insertAt = Math.min(store.state.pages.length, store.ui.leftIndex + (store.ui.singleMode ? 1 : 2));
+    }
+
     store.mutate((s, ui) => {
-      firstAddedIdx = s.pages.length;
+      const created = [];
       for (let i = 0; i < count; i++) {
         const entries = [];
         if (pageType === 'tracker') {
@@ -1526,31 +2275,158 @@ appEl.addEventListener('submit', (e) => {
             moments: [],
           });
         }
-        s.pages.push({
+        created.push({
           id: uid('page'),
           title: count > 1 ? `${baseTitle} (${i + 1})` : baseTitle,
           tabLabel: i === 0 && tabLabel ? tabLabel : undefined,
-          tabShape,
-          tabColor,
+          tabShape: 'maple',
           pageType,
-          pageSize,
           paperStyle,
           holeReinforcements: {},
           entries,
           stickers: [],
         });
       }
+      s.pages.splice(insertAt, 0, ...created);
       ui.modal = null;
     });
 
-    const aligned = store.ui.singleMode ? firstAddedIdx : firstAddedIdx % 2 === 1 ? firstAddedIdx - 1 : firstAddedIdx;
-    turnToIndexWithFlip(aligned, 'next');
+    turnToIndexWithFlip(alignSpreadIndexForTarget(insertAt), 'next');
+  }
+
+  // Insert a New Section Divider Card (placed right BEFORE the 1st page of its new section, with bookmark mounted!)
+  if (e.target.id === 'new-divider-form') {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const sectionName = String(fd.get('sectionName') || '新分区').trim();
+    const tabLabel = String(fd.get('tabLabel') || sectionName.slice(0, 4)).trim();
+    const afterSection = String(fd.get('afterSection') || 'front');
+    const dividerTheme = String(fd.get('dividerTheme') || 'kraft-archival');
+    const tabShape = String(fd.get('tabShape') || 'maple');
+    const firstPageTpl = String(fd.get('firstPageTpl') || 'none');
+    const sectionQuote = String(fd.get('sectionQuote') || '').trim();
+    const shapeObj = BOOKMARK_SHAPES.find((x) => x.id === tabShape);
+
+    let insertAt = 0;
+    if (afterSection.startsWith('sec::')) {
+      const secId = afterSection.slice(5);
+      const sec = getBinderSections(store.state).find((s) => s.id === secId);
+      insertAt = sec ? sec.insertAfterIndex : store.state.pages.length;
+    }
+
+    const dividerPage = {
+      id: uid('div'),
+      title: `${sectionName}区域`,
+      sectionName,
+      sectionQuote,
+      dividerTheme,
+      tabLabel,
+      tabShape,
+      tabColor: shapeObj?.color || '#fb923c',
+      pageType: 'divider',
+      pageSize: 'full',
+      paperStyle: 'vintage-kraft',
+      holeReinforcements: { 0: '#b38748', 5: '#b38748' },
+      entries: [],
+      stickers: [],
+    };
+
+    const toInsert = [dividerPage];
+
+    if (firstPageTpl !== 'none') {
+      const isScrap = firstPageTpl === 'scrapbook';
+      const tpl = !isScrap
+        ? store.state.templates.find((t) => t.id === firstPageTpl.slice(5)) || store.state.templates[0]
+        : null;
+      toInsert.push({
+        id: uid('page'),
+        title: `${sectionName} · 第 1 页`,
+        pageType: isScrap ? 'scrapbook' : 'tracker',
+        pageSize: 'full',
+        paperStyle: sectionName.includes('漫') ? 'cream-dot' : 'cream-plain',
+        holeReinforcements: {},
+        entries: tpl
+          ? [
+              {
+                id: uid('entry'),
+                templateId: tpl.id,
+                title: '',
+                startDate: todayISO().slice(0, 7).replace('-', '.'),
+                endDate: '',
+                rating: 0,
+                totalEpisodes: tpl.defaultTotalEpisodes || 12,
+                gridColumns: tpl.gridColumns || 10,
+                dotColor: tpl.defaultDotColor || '#4c6ef5',
+                status: 'watching',
+                fieldValues: {},
+                extraFields: [],
+                marginNote: '',
+                episodes: {},
+                moments: [],
+              },
+            ]
+          : [],
+        stickers: [],
+      });
+    }
+
+    store.mutate((s, ui) => {
+      s.pages.splice(insertAt, 0, ...toInsert);
+      ui.modal = null;
+    });
+
+    // Jump straight to the new Divider Card so Left = Divider Card, Right = First Page of the new section!
+    turnToIndexWithFlip(insertAt, 'next');
   }
 });
 
 appEl.addEventListener('change', async (e) => {
   const input = e.target;
   if (!(input instanceof HTMLInputElement)) return;
+
+  if (input.id === 'card-bg-file-input' && input.files?.[0]) {
+    const url = await api.uploadImageFile(input.files[0]);
+    const { pageId, entryId } = input.dataset;
+    store.mutate((s) => {
+      const p = s.pages.find((x) => x.id === pageId);
+      const en = p?.entries?.find((x) => x.id === entryId);
+      if (!en) return;
+      en.cardBg = {
+        url,
+        mode: en.cardBg?.mode || 'vellum',
+        veil: en.cardBg?.veil ?? 0.78,
+        posY: en.cardBg?.posY ?? 50,
+      };
+    });
+    return;
+  }
+
+  if (input.id === 'craft-upload-input' && input.files?.length) {
+    const { pageId, stickerId } = input.dataset;
+    const urls = [];
+    for (const file of input.files) {
+      urls.push({ url: await api.uploadImageFile(file), name: file.name.replace(/\.[^.]+$/, '').slice(0, 14) });
+    }
+    store.mutate((s) => {
+      const p = s.pages.find((x) => x.id === pageId);
+      const st = p?.stickers?.find((x) => x.id === stickerId);
+      if (!st) return;
+      if (st.kind === 'craft-pocket') {
+        if (!st.cards) st.cards = [];
+        urls.forEach((u) => st.cards.push({ url: u.url, caption: u.name }));
+        st.activeCardIdx = st.cards.length - 1;
+      } else if (st.kind === 'craft-waterfall') {
+        if (!st.frames) st.frames = [];
+        urls.forEach((u) => st.frames.push({ url: u.url, caption: u.name }));
+        st.stepIndex = st.frames.length - 1;
+      } else if (st.kind === 'craft-flip') {
+        st.coverImage = urls[0].url;
+      } else if (st.kind === 'craft-ticket') {
+        st.imageUrl = urls[0].url;
+      }
+    });
+    return;
+  }
 
   if (input.id === 'moment-entry-select') {
     const [pageId, entryId] = input.value.split('::');
@@ -1640,6 +2516,51 @@ window.addEventListener('paste', async (e) => {
   if (!imgFiles.length) return;
 
   e.preventDefault();
+
+  // Paste directly into Single-Entry Card Background Modal!
+  if (store.ui.modal?.type === 'card-bg') {
+    const { pageId, entryId } = store.ui.modal.payload;
+    const url = await api.uploadImageFile(imgFiles[0]);
+    store.mutate((s) => {
+      const p = s.pages.find((x) => x.id === pageId);
+      const en = p?.entries?.find((x) => x.id === entryId);
+      if (!en) return;
+      en.cardBg = {
+        url,
+        mode: en.cardBg?.mode || 'vellum',
+        veil: en.cardBg?.veil ?? 0.78,
+        posY: en.cardBg?.posY ?? 50,
+      };
+    });
+    return;
+  }
+
+  // Paste directly into Craft Mechanism Editor Modal!
+  if (store.ui.modal?.type === 'craft-edit') {
+    const { pageId, stickerId } = store.ui.modal.payload;
+    const urls = [];
+    for (const f of imgFiles) {
+      urls.push(await api.uploadImageFile(f));
+    }
+    store.mutate((s) => {
+      const p = s.pages.find((x) => x.id === pageId);
+      const st = p?.stickers?.find((x) => x.id === stickerId);
+      if (!st) return;
+      if (st.kind === 'craft-pocket') {
+        urls.forEach((u) => st.cards.push({ url: u, caption: '剪贴板剧照卡' }));
+        st.activeCardIdx = st.cards.length - 1;
+      } else if (st.kind === 'craft-waterfall') {
+        urls.forEach((u) => st.frames.push({ url: u, caption: '剪贴板分镜' }));
+        st.stepIndex = st.frames.length - 1;
+      } else if (st.kind === 'craft-flip') {
+        st.coverImage = urls[0];
+      } else if (st.kind === 'craft-ticket') {
+        st.imageUrl = urls[0];
+      }
+    });
+    return;
+  }
+
   if (store.ui.modal?.type === 'moment') {
     syncMomentFormDraft();
     for (const f of imgFiles) {
@@ -1651,7 +2572,10 @@ window.addEventListener('paste', async (e) => {
   }
 
   const visible = getVisiblePages();
-  const targetPage = visible.find((p) => p.id === store.ui.selectedStickerPageId) || visible[0];
+  const targetPage =
+    visible.find((p) => p.id === store.ui.selectedStickerPageId) ||
+    visible.find((p) => p.pageType !== 'divider') ||
+    visible[0];
   if (!targetPage) return;
 
   for (const f of imgFiles) {
@@ -1677,15 +2601,20 @@ window.addEventListener('paste', async (e) => {
   }
 });
 
-// Zero-Flicker Sticker & Mini-Flag Dragging
+/* =========================================================
+   REFINED DRAG ENGINE:
+   1. Sticky Notes & Craft Mechanisms capture pointer ONLY after 5px movement
+      (so inner buttons click natively while headers/tapes/frames drag effortlessly!)
+   2. Page Drag works from curled corners, fore-edges & blank paper with ZERO blue selection!
+   ========================================================= */
 let dragCtx = null;
 
 appEl.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
   if (e.target.closest('[data-no-drag]')) return;
   const node = e.target.closest('.sticker-node');
   if (!node) return;
 
-  e.preventDefault();
   const pageId = node.dataset.pageId;
   const stickerId = node.dataset.stickerId;
   const layer = node.closest('.collage-layer');
@@ -1701,42 +2630,58 @@ appEl.addEventListener('pointerdown', (e) => {
     sticker,
     pageId,
     stickerId,
+    pointerId: e.pointerId,
     rect,
     startX: e.clientX,
     startY: e.clientY,
+    offsetX: e.clientX - (rect.left + (sticker.x / 100) * rect.width),
+    offsetY: e.clientY - (rect.top + (sticker.y / 100) * rect.height),
     moved: false,
   };
-  node.setPointerCapture(e.pointerId);
 });
 
-appEl.addEventListener('pointermove', (e) => {
+window.addEventListener('pointermove', (e) => {
   if (!dragCtx) return;
   const dist = Math.hypot(e.clientX - dragCtx.startX, e.clientY - dragCtx.startY);
-  if (!dragCtx.moved && dist < 5) return;
+  if (!dragCtx.moved) {
+    if (dist < 5) return;
+    dragCtx.moved = true;
+    hideSelectionPopover();
+    window.getSelection()?.removeAllRanges();
+    document.body.classList.add('is-dragging-sticker');
+    try {
+      dragCtx.node.setPointerCapture(dragCtx.pointerId);
+    } catch (_) {}
+  }
 
-  dragCtx.moved = true;
-  const { rect, node, sticker } = dragCtx;
+  const { rect, node, sticker, offsetX, offsetY } = dragCtx;
   const isExpandedPet = sticker.kind === 'pet-note' && !sticker.collapsed;
-  const minX = isExpandedPet ? 26 : 5;
-  const maxX = isExpandedPet ? 74 : 95;
-  const minY = isExpandedPet ? 14 : 5;
-  const maxY = isExpandedPet ? 85 : 95;
+  const minX = isExpandedPet ? 24 : 7;
+  const maxX = isExpandedPet ? 76 : 93;
+  const minY = isExpandedPet ? 14 : 7;
+  const maxY = isExpandedPet ? 86 : 93;
 
-  const xPct = Math.max(minX, Math.min(maxX, ((e.clientX - rect.left) / rect.width) * 100));
-  const yPct = Math.max(minY, Math.min(maxY, ((e.clientY - rect.top) / rect.height) * 100));
+  const xPct = Math.max(minX, Math.min(maxX, ((e.clientX - offsetX - rect.left) / rect.width) * 100));
+  const yPct = Math.max(minY, Math.min(maxY, ((e.clientY - offsetY - rect.top) / rect.height) * 100));
   sticker.x = Number(xPct.toFixed(2));
   sticker.y = Number(yPct.toFixed(2));
   node.style.left = `${sticker.x}%`;
   node.style.top = `${sticker.y}%`;
 });
 
-appEl.addEventListener('pointerup', () => {
+function finishStickerDrag() {
   if (!dragCtx) return;
   const { pageId, stickerId, sticker, moved } = dragCtx;
   dragCtx = null;
+  document.body.classList.remove('is-dragging-sticker');
 
-  // Clicking a collapsed washi flag expands ONLY this single sticky note (zero repaint on any other element!)
-  if (!moved && sticker.kind === 'pet-note' && sticker.collapsed) {
+  if (moved) {
+    suppressNextClickUntil = Date.now() + 180;
+    store.scheduleSave();
+    return;
+  }
+
+  if (sticker.kind === 'pet-note' && sticker.collapsed) {
     sticker.collapsed = false;
     store.ui.selectedStickerId = null;
     store.ui.selectedStickerPageId = pageId;
@@ -1746,31 +2691,142 @@ appEl.addEventListener('pointerup', () => {
     return;
   }
 
-  if (moved) {
-    store.scheduleSave();
-    return;
-  }
-
-  // Selecting non-pet stickers for rotate/scale toolbar without touching other sticky notes
-  if (sticker.kind !== 'pet-note') {
+  const isCraft = String(sticker.kind || '').startsWith('craft-');
+  if (sticker.kind !== 'pet-note' && !isCraft) {
     clearStickerSelectionInDOM();
     store.ui.selectedStickerId = stickerId;
     store.ui.selectedStickerPageId = pageId;
     patchSingleStickerDOM(pageId, stickerId);
   }
-});
+}
 
-// Live 1:1 Interactive Ring-Arc Page Drag + Trackpad Swipe + Keyboard Turn
-let swipeState = null;
-let wheelFlipLockUntil = 0;
+window.addEventListener('pointerup', finishStickerDrag);
+window.addEventListener('pointercancel', finishStickerDrag);
+
+/* ---------- Page Order Drawer: 60fps Drag-and-Drop Reorder & Click-to-Jump ---------- */
+let orderDragCtx = null;
 
 appEl.addEventListener('pointerdown', (e) => {
-  if (dragCtx || store.ui.modal || turnAnimState) return;
-  const pageEl = e.target.closest('.loose-page');
-  if (!pageEl) return;
-  if (e.target.closest('a, input, textarea, select, button, label, .sticker-node, .ep-cell, .page-corner-curl')) {
+  if (e.button !== 0) return;
+  if (e.target.closest('[data-no-row-drag]')) return;
+  const row = e.target.closest('.page-order-row');
+  if (!row) return;
+  const listEl = row.closest('.page-order-list');
+  if (!listEl) return;
+
+  const fromIdx = Number(row.dataset.orderIdx);
+  orderDragCtx = {
+    row,
+    listEl,
+    fromIdx,
+    insertBeforeIdx: fromIdx,
+    pointerId: e.pointerId,
+    startY: e.clientY,
+    moved: false,
+    dropLine: null,
+  };
+});
+
+window.addEventListener('pointermove', (e) => {
+  if (!orderDragCtx) return;
+  const dy = Math.abs(e.clientY - orderDragCtx.startY);
+  if (!orderDragCtx.moved) {
+    if (dy < 5) return;
+    orderDragCtx.moved = true;
+    store.ui.pendingDeletePageId = null;
+    orderDragCtx.row.classList.add('is-dragging-row');
+    document.body.classList.add('is-dragging-sticker');
+    const line = document.createElement('div');
+    line.className = 'po-drop-line';
+    orderDragCtx.listEl.appendChild(line);
+    orderDragCtx.dropLine = line;
+    try {
+      orderDragCtx.row.setPointerCapture(orderDragCtx.pointerId);
+    } catch (_) {}
+  }
+
+  const { listEl, dropLine } = orderDragCtx;
+  const listRect = listEl.getBoundingClientRect();
+  if (e.clientY < listRect.top + 28) listEl.scrollTop -= 8;
+  else if (e.clientY > listRect.bottom - 28) listEl.scrollTop += 8;
+
+  const rows = Array.from(listEl.querySelectorAll('.page-order-row'));
+  let insertIdx = rows.length;
+  let lineTop = 0;
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i].getBoundingClientRect();
+    const mid = r.top + r.height / 2;
+    if (e.clientY < mid) {
+      insertIdx = i;
+      lineTop = rows[i].offsetTop - 3;
+      break;
+    }
+  }
+  if (insertIdx === rows.length && rows.length > 0) {
+    const last = rows[rows.length - 1];
+    lineTop = last.offsetTop + last.offsetHeight + 2;
+  }
+
+  orderDragCtx.insertBeforeIdx = insertIdx;
+  if (dropLine) {
+    dropLine.style.top = `${Math.max(0, lineTop)}px`;
+  }
+});
+
+function finishPageOrderDrag() {
+  if (!orderDragCtx) return;
+  const { row, fromIdx, insertBeforeIdx, moved, dropLine } = orderDragCtx;
+  orderDragCtx = null;
+  row.classList.remove('is-dragging-row');
+  dropLine?.remove();
+  document.body.classList.remove('is-dragging-sticker');
+
+  if (!moved) {
+    turnToIndexWithFlip(alignSpreadIndexForTarget(fromIdx));
     return;
   }
+
+  suppressNextClickUntil = Date.now() + 180;
+  let toIdx = insertBeforeIdx > fromIdx ? insertBeforeIdx - 1 : insertBeforeIdx;
+  const maxIdx = Math.max(0, (store.state?.pages?.length || 1) - 1);
+  toIdx = Math.max(0, Math.min(maxIdx, toIdx));
+
+  if (toIdx === fromIdx) return;
+
+  const viewedPageId = store.state?.pages?.[store.ui.leftIndex]?.id;
+  store.mutate((s, ui) => {
+    const [movedPage] = s.pages.splice(fromIdx, 1);
+    if (!movedPage) return;
+    s.pages.splice(toIdx, 0, movedPage);
+    const newViewedIdx = s.pages.findIndex((p) => p.id === viewedPageId);
+    if (newViewedIdx >= 0) {
+      ui.leftIndex = alignSpreadIndexForTarget(newViewedIdx);
+    }
+  });
+}
+
+window.addEventListener('pointerup', finishPageOrderDrag);
+window.addEventListener('pointercancel', finishPageOrderDrag);
+
+/* ---------- Live 1:1 Ring-Arc Page Swipe (Zero Blue Selection!) ---------- */
+let swipeState = null;
+
+appEl.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || dragCtx || store.ui.modal || turnAnimState) return;
+  const pageEl = e.target.closest('.loose-page');
+  if (!pageEl) return;
+
+  const isTurnHandle = Boolean(e.target.closest('[data-turn-handle]'));
+  if (
+    !isTurnHandle &&
+    e.target.closest(
+      'a, input, textarea, select, button, label, [contenteditable="true"], .sticker-node, .ep-cell, .cal-cell, .divider-index-row'
+    )
+  ) {
+    return;
+  }
+
   const spreadEl = pageEl.closest('.binder-spread');
   const spreadWidth = spreadEl?.getBoundingClientRect().width || 600;
   swipeState = {
@@ -1784,68 +2840,116 @@ appEl.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointermove', (e) => {
-  if (!swipeState) return;
+  if (!swipeState || dragCtx) return;
   swipeState.dx = e.clientX - swipeState.startX;
   swipeState.dy = e.clientY - swipeState.startY;
 
   if (!swipeState.engaged) {
-    if (Math.abs(swipeState.dx) > 10 && Math.abs(swipeState.dx) > Math.abs(swipeState.dy) * 1.2) {
-      const step = store.ui.singleMode ? 1 : 2;
+    if (Math.abs(swipeState.dx) > 8 && Math.abs(swipeState.dx) > Math.abs(swipeState.dy) * 1.15) {
       const pages = store.state?.pages || [];
       const curr = store.ui.leftIndex;
 
-      if (swipeState.dx < 0 && curr + step < pages.length) {
-        swipeState.engaged = true;
-        turnAnimState = { dir: 'next', fromIdx: curr, toIdx: curr + step, progress: 0.02, interactive: true };
-        renderApp();
-      } else if (swipeState.dx > 0 && curr > 0) {
-        swipeState.engaged = true;
-        turnAnimState = { dir: 'prev', fromIdx: curr, toIdx: Math.max(0, curr - step), progress: 0.02, interactive: true };
-        renderApp();
-      } else {
-        swipeState = null;
-        return;
+      if (swipeState.dx < 0) {
+        const nextIdx = computeAdjacentSpreadIndex(curr, 'next');
+        if (nextIdx > curr && nextIdx < pages.length) {
+          swipeState.engaged = true;
+          hideSelectionPopover();
+          window.getSelection()?.removeAllRanges();
+          document.body.classList.add('is-swiping-page');
+          turnAnimState = { dir: 'next', fromIdx: curr, toIdx: nextIdx, progress: 0.02, interactive: true };
+          renderApp();
+        } else {
+          swipeState = null;
+          return;
+        }
+      } else if (swipeState.dx > 0) {
+        const prevIdx = computeAdjacentSpreadIndex(curr, 'prev');
+        if (prevIdx < curr) {
+          swipeState.engaged = true;
+          hideSelectionPopover();
+          window.getSelection()?.removeAllRanges();
+          document.body.classList.add('is-swiping-page');
+          turnAnimState = { dir: 'prev', fromIdx: curr, toIdx: prevIdx, progress: 0.02, interactive: true };
+          renderApp();
+        } else {
+          swipeState = null;
+          return;
+        }
       }
     }
   }
 
   if (swipeState?.engaged && turnAnimState) {
-    const rawP = Math.abs(swipeState.dx) / (swipeState.spreadWidth * 0.52);
+    window.getSelection()?.removeAllRanges();
+    const rawP = Math.abs(swipeState.dx) / (swipeState.spreadWidth * 0.5);
     const clampedP = Math.max(0.01, Math.min(0.98, rawP));
     applyTurnProgressToDOM(clampedP);
   }
 });
 
-window.addEventListener('pointerup', () => {
+function finishPageSwipe() {
   if (!swipeState) return;
   const wasEngaged = swipeState.engaged;
   swipeState = null;
+  document.body.classList.remove('is-swiping-page');
 
   if (wasEngaged && turnAnimState) {
+    suppressNextClickUntil = Date.now() + 220;
     turnAnimState.interactive = false;
-    animateTurnToCompletion(turnAnimState.progress > 0.2);
+    animateTurnToCompletion(turnAnimState.progress > 0.18);
   }
-});
+}
+
+window.addEventListener('pointerup', finishPageSwipe);
+window.addEventListener('pointercancel', finishPageSwipe);
+
+/* ---------- Mouse Wheel Assisted Page Turning (Vertical Wheel + Horizontal Swipe) ---------- */
+let wheelFlipLockUntil = 0;
+let wheelAccum = 0;
+let lastWheelTime = 0;
+
+function canInnerElementScroll(target, deltaY) {
+  if (!(target instanceof HTMLElement)) return false;
+  const scrollable = target.closest(
+    '.stationery-tray, .cal-day-detail, .page-printed-surface.edit-mode-surface, .pet-note-editor, .flip-inside-editor, .margin-plot-textarea, .divider-catalog-list'
+  );
+  if (!scrollable) return false;
+  if (scrollable.classList.contains('stationery-tray')) return true;
+  if (scrollable.scrollHeight <= scrollable.clientHeight + 4) return false;
+  if (deltaY > 0 && scrollable.scrollTop + scrollable.clientHeight < scrollable.scrollHeight - 2) return true;
+  if (deltaY < 0 && scrollable.scrollTop > 2) return true;
+  return false;
+}
 
 appEl.addEventListener(
   'wheel',
   (e) => {
     if (store.ui.modal || turnAnimState) return;
     if (!e.target.closest('.binder-stage')) return;
+    if (canInnerElementScroll(e.target, e.deltaY)) return;
 
-    if (Math.abs(e.deltaX) > 30 && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.4) {
-      e.preventDefault();
-      const now = Date.now();
-      if (now < wheelFlipLockUntil) return;
-      wheelFlipLockUntil = now + 780;
+    e.preventDefault();
+    const now = Date.now();
+    if (now < wheelFlipLockUntil) return;
 
-      const step = store.ui.singleMode ? 1 : 2;
-      const pages = store.state?.pages || [];
-      if (e.deltaX > 0 && store.ui.leftIndex + step < pages.length) {
-        turnToIndexWithFlip(store.ui.leftIndex + step, 'next');
-      } else if (e.deltaX < 0 && store.ui.leftIndex > 0) {
-        turnToIndexWithFlip(Math.max(0, store.ui.leftIndex - step), 'prev');
-      }
+    if (now - lastWheelTime > 220) {
+      wheelAccum = 0;
+    }
+    lastWheelTime = now;
+
+    const dominant = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    wheelAccum += dominant;
+
+    if (Math.abs(wheelAccum) < 36) return;
+
+    const dir = wheelAccum > 0 ? 'next' : 'prev';
+    wheelAccum = 0;
+    const curr = store.ui.leftIndex;
+    const target = computeAdjacentSpreadIndex(curr, dir);
+
+    if (target !== curr) {
+      wheelFlipLockUntil = now + 520;
+      turnToIndexWithFlip(target, dir);
     }
   },
   { passive: false }
@@ -1853,15 +2957,23 @@ appEl.addEventListener(
 
 window.addEventListener('keydown', (e) => {
   if (store.ui.modal || turnAnimState) return;
-  const tag = document.activeElement?.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  const active = document.activeElement;
+  if (
+    active &&
+    (active.tagName === 'INPUT' ||
+      active.tagName === 'TEXTAREA' ||
+      active.tagName === 'SELECT' ||
+      active.isContentEditable)
+  ) {
+    return;
+  }
 
-  const step = store.ui.singleMode ? 1 : 2;
-  const pages = store.state?.pages || [];
-  if (e.key === 'ArrowRight' && store.ui.leftIndex + step < pages.length) {
-    turnToIndexWithFlip(store.ui.leftIndex + step, 'next');
-  } else if (e.key === 'ArrowLeft' && store.ui.leftIndex > 0) {
-    turnToIndexWithFlip(Math.max(0, store.ui.leftIndex - step), 'prev');
+  if (e.key === 'ArrowRight') {
+    const next = computeAdjacentSpreadIndex(store.ui.leftIndex, 'next');
+    turnToIndexWithFlip(next, 'next');
+  } else if (e.key === 'ArrowLeft') {
+    const prev = computeAdjacentSpreadIndex(store.ui.leftIndex, 'prev');
+    turnToIndexWithFlip(prev, 'prev');
   }
 });
 
@@ -1873,6 +2985,17 @@ function syncMomentFormDraft() {
   store.ui.modal.payload.fromEp = Number(fd.get('fromEp') || 1);
   store.ui.modal.payload.toEp = Number(fd.get('toEp') || 1);
   store.ui.modal.payload.note = String(fd.get('note') || '');
+}
+
+function syncAirScheduleFormInputs() {
+  const draft = store.ui.modal?.payload?.draft;
+  if (!draft) return;
+  const airedEl = document.getElementById('sched-aired-upto');
+  const timeEl = document.getElementById('sched-air-time');
+  const anchorEl = document.getElementById('sched-anchor-date');
+  if (airedEl) draft.airedUpTo = Math.max(0, Number(airedEl.value || 0));
+  if (timeEl) draft.airTime = timeEl.value.trim();
+  if (anchorEl) draft.anchorDate = anchorEl.value.trim();
 }
 
 function downloadJson(obj, filename) {
